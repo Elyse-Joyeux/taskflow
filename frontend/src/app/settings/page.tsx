@@ -3,12 +3,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, KeyRound, LogOut, MonitorSmartphone, UserRound } from "lucide-react";
+import { Bell, Download, KeyRound, LogOut, MonitorSmartphone, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import AppShell from "@/components/AppShell";
 import Avatar from "@/components/Avatar";
 import PasswordField, { passwordIsValid } from "@/components/auth/PasswordField";
-import { api, clearSession, updateStoredProfile } from "@/lib/api";
+import { api, ApiError, clearSession, downloadFile, updateStoredProfile } from "@/lib/api";
 import { closeSocket } from "@/lib/socket";
 
 type Account = {
@@ -31,8 +31,12 @@ export default function SettingsPage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<"" | "profile" | "password" | "sessions">("");
+  const [busy, setBusy] = useState<"" | "profile" | "password" | "sessions" | "export" | "delete">("");
   const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteUnderstood, setDeleteUnderstood] = useState(false);
+  const [deleteError, setDeleteError] = useState<{ message: string; ownsWorkspace: boolean } | null>(null);
 
   useEffect(() => {
     api<Account>("/api/me")
@@ -98,6 +102,41 @@ export default function SettingsPage() {
     }
   }
 
+  async function downloadData() {
+    setBusy("export");
+    try {
+      await downloadFile("/api/me/export", `taskflow-data-${new Date().toISOString().slice(0, 10)}.json`);
+      toast.success("Your data was downloaded");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function deleteAccount(e: FormEvent) {
+    e.preventDefault();
+    setBusy("delete");
+    setDeleteError(null);
+    try {
+      await api("/api/me", { method: "DELETE", body: JSON.stringify({ password: deletePassword }) });
+      clearSession();
+      closeSocket();
+      toast.success("Your account was deleted");
+      router.replace("/");
+    } catch (e) {
+      setDeleteError({ message: (e as Error).message, ownsWorkspace: e instanceof ApiError && e.code === "owns_shared_workspace" });
+      setBusy("");
+    }
+  }
+
+  function cancelDelete() {
+    setDeleting(false);
+    setDeletePassword("");
+    setDeleteUnderstood(false);
+    setDeleteError(null);
+  }
+
   const memberSince = account?.created_at
     ? new Date(account.created_at).toLocaleDateString(undefined, { month: "long", year: "numeric" })
     : "";
@@ -108,7 +147,7 @@ export default function SettingsPage() {
         <div className="page-head">
           <div>
             <h1>Settings</h1>
-            <p>Manage your profile, password and active sessions.</p>
+            <p>Manage your profile, password, sessions and data.</p>
           </div>
           <Link href="/notification-preferences" className="button button-secondary button-sm">
             <Bell size={15} aria-hidden="true" /> Notification preferences
@@ -210,6 +249,67 @@ export default function SettingsPage() {
             </section>
           </div>
         </div>
+
+        <section className="panel data-panel" id="data">
+          <div className="panel-head">
+            <div className="panel-icon-title">
+              <span className="panel-icon"><Download size={18} aria-hidden="true" /></span>
+              <div>
+                <h2 className="panel-title">Your data and account</h2>
+                <p className="panel-sub">
+                  See what we keep in the <Link href="/privacy#rights">Privacy Policy</Link>.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="data-row">
+            <div>
+              <b>Download your data</b>
+              <p>A JSON file with your profile, the tasks you created or were given, your comments, time entries, posts, notifications and reports.</p>
+            </div>
+            <button className="button button-secondary" onClick={downloadData} disabled={busy === "export"}>
+              <Download size={15} aria-hidden="true" /> {busy === "export" ? "Preparing…" : "Download"}
+            </button>
+          </div>
+
+          <div className="data-row data-row-danger">
+            <div>
+              <b>Delete account</b>
+              <p>
+                Removes your account and signs you out everywhere. Workspaces you own alone, and projects nobody else is in, are deleted
+                with it. Tasks and comments in shared projects stay for your team without your name.
+              </p>
+            </div>
+            {!deleting && (
+              <button className="button button-danger-outline" onClick={() => setDeleting(true)}>
+                <Trash2 size={15} aria-hidden="true" /> Delete account
+              </button>
+            )}
+          </div>
+
+          {deleting && (
+            <form className="delete-account" onSubmit={deleteAccount}>
+              <PasswordField label="Your password" name="delete-password" value={deletePassword} onChange={setDeletePassword} autoComplete="current-password" />
+              <label className="check">
+                <input type="checkbox" checked={deleteUnderstood} onChange={(e) => setDeleteUnderstood(e.target.checked)} />
+                <span>I understand this can’t be undone.</span>
+              </label>
+              {deleteError && (
+                <p className="auth-error" role="alert">
+                  {deleteError.message}
+                  {deleteError.ownsWorkspace && <> <Link href="/team">Open the Team page</Link></>}
+                </p>
+              )}
+              <div className="form-actions">
+                <button type="button" className="button button-quiet" onClick={cancelDelete} disabled={busy === "delete"}>Cancel</button>
+                <button className="button button-danger" disabled={busy === "delete" || !deletePassword || !deleteUnderstood}>
+                  {busy === "delete" ? "Deleting…" : "Delete my account"}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
       </div>
     </AppShell>
   );

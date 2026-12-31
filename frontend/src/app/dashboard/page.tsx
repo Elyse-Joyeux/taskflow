@@ -145,11 +145,13 @@ export default function DashboardPage() {
 function StatTiles({ data }: { data: Dashboard }) {
   const { stats, overview } = data;
   const completion = stats.task_count ? Math.round((stats.done_count / stats.task_count) * 100) : 0;
+  const atRisk = overview.at_risk_projects;
+  const days = Number(overview.avg_cycle_days).toFixed(1);
   const tiles = [
     { tone: "slate", value: stats.project_count, unit: "", label: "Active Projects", href: "/projects" },
     { tone: "lavender", value: completion, unit: "%", label: "Completion Rate", href: "/analytics" },
-    { tone: "mint", value: overview.avg_cycle_days, unit: "Days", label: "Average Time", href: "/reports", decimals: 1 },
-    { tone: "rose", value: overview.at_risk_projects, unit: "Projects", label: "At Risk Projects", href: "/projects" },
+    { tone: "mint", value: overview.avg_cycle_days, unit: days === "1.0" ? "Day" : "Days", label: "Average Time", href: "/reports", decimals: 1 },
+    { tone: "rose", value: atRisk, unit: atRisk === 1 ? "Project" : "Projects", label: "At Risk", href: "/projects" },
   ];
   return (
     <section className="panel dash-stats" aria-label="Key numbers">

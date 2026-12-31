@@ -2,8 +2,9 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Ellipsis, Heart, MessageCircle, MessagesSquare, Send, X } from "lucide-react";
+import { ChevronRight, Flag, Heart, MessageCircle, MessagesSquare, Send, Trash2, X } from "lucide-react";
 import AppShell from "@/components/AppShell";
+import PanelMenu, { type PanelMenuItem } from "@/components/PanelMenu";
 import { api, getToken } from "@/lib/api";
 import { getSocket } from "@/lib/socket";
 
@@ -249,6 +250,12 @@ export default function CommunityPage() {
     }
   }
 
+  // Reports go through the public concerns form with a link back to the post.
+  function reportPost(post: Post) {
+    const link = `${window.location.origin}/community#post-${post.id}`;
+    router.push(`/concerns?category=abuse&link=${encodeURIComponent(link)}`);
+  }
+
   async function removePost(post: Post) {
     if (!window.confirm("Delete this community post?")) return;
     try {
@@ -353,8 +360,15 @@ export default function CommunityPage() {
                     <small>Post an update or ask the team a question.</small>
                   </div>
                 ) : (
-                  posts.map((post) => (
-                    <article className="community-post" key={post.id}>
+                  posts.map((post) => {
+                    const canDelete =
+                      post.author_id === uid ||
+                      ["owner", "admin"].includes(data.projects.find((project) => project.id === post.project_id)?.role ?? "");
+                    const menu: PanelMenuItem[] = [];
+                    if (post.author_id !== uid) menu.push({ label: "Report post", icon: Flag, onSelect: () => reportPost(post) });
+                    if (canDelete) menu.push({ label: "Delete post", icon: Trash2, onSelect: () => removePost(post), danger: true });
+                    return (
+                    <article className="community-post" key={post.id} id={`post-${post.id}`}>
                       <div className="community-post-head">
                         <span className="community-avatar">
                           {initials(post.author_name || "Team")}
@@ -366,20 +380,10 @@ export default function CommunityPage() {
                             {when(post.created_at)}
                           </small>
                         </div>
-                        {(post.author_id === uid ||
-                          ["owner", "admin"].includes(
-                            data.projects.find(
-                              (project) => project.id === post.project_id,
-                            )?.role ?? "",
-                          )) && (
-                          <button
-                            className="community-delete"
-                            onClick={() => removePost(post)}
-                            title="Delete post"
-                            aria-label="Delete post"
-                          >
-                            <Ellipsis size={16} aria-hidden="true" />
-                          </button>
+                        {menu.length > 0 && (
+                          <div className="community-post-menu">
+                            <PanelMenu size="sm" label={`Options for ${post.author_name}’s post`} items={menu} />
+                          </div>
                         )}
                       </div>
                       <p className="community-post-body">{post.body}</p>
@@ -438,7 +442,8 @@ export default function CommunityPage() {
                         </div>
                       )}
                     </article>
-                  ))
+                    );
+                  })
                 )}
               </section>
               <aside className="community-sidebar">

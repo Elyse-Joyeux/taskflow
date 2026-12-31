@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight, Bell, CalendarDays, ChartColumn, FolderKanban, LayoutGrid, ListChecks,
-  Menu, MessagesSquare, Moon, Search, ShieldCheck, Sun, Users, Workflow, X,
+  MessagesSquare, Search, ShieldCheck, Users, Workflow,
 } from "lucide-react";
 import { getToken } from "@/lib/api";
-import { useTheme } from "@/components/ThemeProvider";
-import Logo, { LogoMark } from "@/components/Logo";
+import { LogoMark } from "@/components/Logo";
+import SiteHeader from "@/components/site/SiteHeader";
+import SiteFooter from "@/components/site/SiteFooter";
 
 const FEATURES = [
   { icon: FolderKanban, title: "Boards and lists", text: "Six columns from Backlog to Done. Drag cards around, or switch to a sortable list." },
@@ -29,47 +30,15 @@ const FAQS = [
 
 export default function Home() {
   const router = useRouter();
-  const { resolvedTheme, setTheme } = useTheme();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
   const showDemo = process.env.NEXT_PUBLIC_ENABLE_DEMO === "true";
 
   useEffect(() => {
     if (getToken()) router.replace("/dashboard");
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
   }, [router]);
 
   return (
     <div className="lp">
-      <header className={`lp-nav${scrolled ? " scrolled" : ""}`}>
-        <div className="lp-container lp-nav-inner">
-          <Logo />
-          <nav className={`lp-links${menuOpen ? " open" : ""}`} aria-label="Primary">
-            <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
-            <a href="#workload" onClick={() => setMenuOpen(false)}>Workload</a>
-            <a href="#faq" onClick={() => setMenuOpen(false)}>FAQ</a>
-            <Link href="/login" className="lp-links-login" onClick={() => setMenuOpen(false)}>Log in</Link>
-          </nav>
-          <div className="lp-nav-actions">
-            <button
-              type="button"
-              className="icon-btn icon-btn-sm lp-theme"
-              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-              aria-label={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode`}
-            >
-              {resolvedTheme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
-            <Link href="/login" className="lp-login">Log in</Link>
-            <Link href="/signup" className="button button-primary button-sm">Sign up</Link>
-            <button type="button" className="icon-btn icon-btn-sm lp-burger" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-label="Menu">
-              {menuOpen ? <X size={16} /> : <Menu size={16} />}
-            </button>
-          </div>
-        </div>
-      </header>
+      <SiteHeader onHome />
 
       <main id="content">
         <section className="lp-hero">
@@ -175,19 +144,7 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="lp-footer">
-        <div className="lp-container lp-footer-inner">
-          <Logo />
-          <nav aria-label="Footer">
-            <a href="#features">Features</a>
-            <a href="#faq">FAQ</a>
-            <Link href="/login">Log in</Link>
-            <Link href="/signup">Sign up</Link>
-            <Link href="/forgot-password">Reset password</Link>
-          </nav>
-          <span className="lp-footer-copy">© {new Date().getFullYear()} TaskFlow</span>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, CircleCheck, Mail, UserPlus, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
-import { api, getToken, safeNextPath, saveSession, setWorkspaceId, type AuthResult } from "@/lib/api";
+import { api, ApiError, getToken, safeNextPath, saveSession, setWorkspaceId, type AuthResult } from "@/lib/api";
+import { ageOn, blockSignup, EMPTY_BIRTH_DATE, MIN_AGE, signupBlocked, toIsoDate } from "@/lib/age";
 import AuthLayout from "@/components/auth/AuthLayout";
+import BirthDateField from "@/components/auth/BirthDateField";
 import PasswordField, { passwordIsValid } from "@/components/auth/PasswordField";
 
 const DEMO = { email: "demo@taskflow.local", password: "TaskflowDemo2026!" };
@@ -25,6 +27,8 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [invited, setInvited] = useState(false);
+  const [birthDate, setBirthDate] = useState(EMPTY_BIRTH_DATE);
+  const [blocked, setBlocked] = useState(false);
 
   const finishSignIn = useCallback(async () => {
     const params = new URLSearchParams(window.location.search);
@@ -52,6 +56,10 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   }, [router]);
 
   useEffect(() => {
+    if (isSignup && signupBlocked()) setBlocked(true);
+  }, [isSignup]);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("passwordReset") === "1") setNotice("Your password was updated and other sessions were signed out. Sign in with your new password.");
     else if (params.get("expired") === "1") setNotice("Your session ended. Sign in again to pick up where you left off.");
@@ -75,7 +83,13 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   }, [showDemo, finishSignIn]);
 
   const emailInvalid = touchedEmail && form.email.length > 0 && !EMAIL_RE.test(form.email);
-  const canSubmit = !busy && (!isSignup || (form.name.trim() && EMAIL_RE.test(form.email) && passwordIsValid(form.password)));
+  const birthIso = toIsoDate(birthDate);
+  const canSubmit = !busy && (!isSignup || (form.name.trim() && EMAIL_RE.test(form.email) && passwordIsValid(form.password) && birthIso));
+
+  function closeSignup() {
+    blockSignup();
+    setBlocked(true);
+  }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -85,18 +99,44 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
       setError("Enter a valid email address.");
       return;
     }
+    if (isSignup) {
+      if (!birthIso) return setError("Enter your date of birth.");
+      if (ageOn(birthIso) < MIN_AGE) return closeSignup();
+    }
     setBusy(true);
     try {
       const result = await api<AuthResult>(`/api/${isSignup ? "register" : "login"}`, {
         method: "POST",
-        body: JSON.stringify({ ...form, remember: isSignup ? true : remember }),
+        body: JSON.stringify(
+          isSignup ? { ...form, birth_date: birthIso, remember: true } : { email: form.email, password: form.password, remember },
+        ),
       });
       saveSession(result);
       await finishSignIn();
     } catch (err) {
+      if (err instanceof ApiError && err.code === "under_age") return closeSignup();
       setError((err as Error).message);
       setBusy(false);
     }
+  }
+
+  if (blocked) {
+    return (
+      <AuthLayout
+        title="You can’t create an account"
+        subtitle={`TaskFlow is for people aged ${MIN_AGE} and older.`}
+        footer={<>Already have an account? <Link href="/login">Sign in</Link></>}
+      >
+        <div className="auth-blocked">
+          <p>
+            Based on the date of birth you entered, you don’t meet the minimum age in our{" "}
+            <Link href="/terms#account">Terms of Service</Link>. We didn’t create an account or keep the date you entered.
+          </p>
+          <p>If you picked the wrong date, you can try again tomorrow.</p>
+          <Link href="/" className="button button-secondary button-lg button-block">Back to the home page</Link>
+        </div>
+      </AuthLayout>
+    );
   }
 
   return (
@@ -195,6 +235,8 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           showRules={isSignup}
         />
 
+        {isSignup && <BirthDateField id="auth-dob" value={birthDate} onChange={setBirthDate} />}
+
         {!isSignup && (
           <div className="auth-row">
             <label className="check">
@@ -219,7 +261,10 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         </button>
 
         {isSignup && (
-          <p className="auth-fine">You’ll get a personal workspace right away. You can invite teammates whenever you’re ready.</p>
+          <p className="auth-fine">
+            By creating an account, you agree to the <Link href="/terms">Terms of Service</Link> and confirm you’ve read
+            the <Link href="/privacy">Privacy Policy</Link>.
+          </p>
         )}
       </form>
     </AuthLayout>

@@ -10,6 +10,9 @@ export default defineConfig({
     env: {
       NODE_ENV: "test",
       DATABASE_URL: process.env.TEST_DATABASE_URL ?? "",
+      // Tests must never send real email, even when .env has SMTP settings.
+      SMTP_HOST: "",
+      SUPPORT_EMAIL: "",
     },
     fileParallelism: false,
     hookTimeout: 30000,

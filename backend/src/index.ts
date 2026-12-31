@@ -12,9 +12,10 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { Pool } from "pg";
 import { Server } from "socket.io";
-import nodemailer from "nodemailer";
 import multer from "multer";
 import { applyMigrations } from "./migrate.js";
+import { checkMailer, emailHtml, escapeHtml, mailer, sendEmail, SMTP_FROM } from "./mail.js";
+import { ageProblem, TERMS_VERSION } from "./policy.js";
 import { allowedStatuses, canTransition, STATUSES, transitionError } from "./workflow.js";
 
 interface JwtUser {
@@ -28,11 +29,7 @@ const {
   PORT = "4000",
   FRONTEND_URL = "http://localhost:3000",
   APP_URL = FRONTEND_URL.split(",")[0]?.trim() || "http://localhost:3000",
-  SMTP_HOST,
-  SMTP_PORT = "587",
-  SMTP_USER,
-  SMTP_PASS,
-  SMTP_FROM = SMTP_USER,
+  SUPPORT_EMAIL,
 } = process.env;
 if (!DATABASE_URL || !JWT_SECRET)
   throw new Error("Set DATABASE_URL and JWT_SECRET in .env");
@@ -44,9 +41,6 @@ const pool = new Pool({
   ssl: useSsl ? { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false" } : false,
 });
 const q = (t: string, p?: unknown[]) => pool.query(t, p);
-const mailer = SMTP_HOST && SMTP_USER && SMTP_PASS
-  ? nodemailer.createTransport({ host: SMTP_HOST, port: Number(SMTP_PORT), secure: Number(SMTP_PORT) === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } })
-  : null;
 // File upload storage
 const UPLOADS_DIR = process.env.UPLOADS_DIR ?? path.join(__dirname, "..", "uploads");
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -74,11 +68,6 @@ const upload = multer({
 });
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
-async function sendEmail(to: string, subject: string, text: string, html: string) {
-  if (!mailer || !SMTP_FROM) throw new Error("Email delivery is not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASS, and SMTP_FROM.");
-  await mailer.sendMail({ from: SMTP_FROM, to, subject, text, html });
-}
 const app = express();
 const server = http.createServer(app);
 const configuredOrigins = new Set(
@@ -292,12 +281,16 @@ app.post(
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address" });
     const problem = passwordProblem(password);
     if (problem) return res.status(400).json({ error: problem });
+    // The date of birth is only checked here. It is never written anywhere.
+    const age = ageProblem(req.body?.birth_date);
+    if (age) return res.status(age.underAge ? 403 : 400).json({ error: age.error, ...(age.underAge && { code: "under_age" }) });
 
     try {
       const u = (
         await q(
-          "INSERT INTO users(email,display_name,password_hash,last_login_at) VALUES($1,$2,$3,now()) RETURNING id,display_name,email,job_title,token_version",
-          [email, name.slice(0, 40), await bcrypt.hash(password, 12)],
+          `INSERT INTO users(email,display_name,password_hash,last_login_at,terms_version,terms_accepted_at,age_confirmed_at)
+           VALUES($1,$2,$3,now(),$4,now(),now()) RETURNING id,display_name,email,job_title,token_version`,
+          [email, name.slice(0, 40), await bcrypt.hash(password, 12), TERMS_VERSION],
         )
       ).rows[0];
       const workspace = await ensureWorkspace(u.id, u.display_name);
@@ -368,8 +361,19 @@ app.post(
       await q("INSERT INTO password_resets(user_id,token_hash,otp_hash,expires_at) VALUES($1,$2,$3,now()+interval '30 minutes')", [user.id, hashToken(token), hashToken(otp)]);
       const resetUrl = `${APP_URL.replace(/\/$/, "")}/reset-password?token=${token}`;
       try {
-        await sendEmail(user.email, "Your Taskflow password reset code and link", `Hi ${user.display_name},\n\nYour one-time Taskflow verification code is ${otp}. It expires in 30 minutes and can be tried up to 5 times.\n\nOr use this one-time reset link: ${resetUrl}\n\nIf you didn't request this, you can ignore this email.`,
-          `<div style="font-family:Arial,sans-serif;max-width:560px;margin:32px auto;color:#272438"><div style="font-size:22px;font-weight:700;color:#5142c8;margin-bottom:24px">Taskflow</div><div style="background:#f5f3ff;border-radius:14px;padding:28px"><h1 style="font-size:25px;margin:0 0 12px">Reset your password</h1><p style="font-size:15px;line-height:1.6;color:#625e73">Hi ${escapeHtml(user.display_name)}, enter this one-time code or use your secure reset link.</p><div style="font-size:30px;letter-spacing:8px;font-weight:800;background:#fff;border-radius:10px;padding:16px;text-align:center;color:#5142c8">${otp}</div><p style="font-size:12px;color:#777286">The code expires in 30 minutes and allows up to 5 attempts.</p><a href="${resetUrl}" style="display:inline-block;background:#5142c8;color:#fff;text-decoration:none;padding:13px 18px;border-radius:8px;font-weight:bold;margin-top:8px">Reset password with link</a><p style="font-size:12px;color:#777286;margin-top:22px">If you didn't ask to reset your password, you can ignore this email.</p></div></div>`);
+        await sendEmail(
+          user.email,
+          `${otp} is your TaskFlow reset code`,
+          `Hi ${user.display_name},\n\nUse this code to reset your TaskFlow password: ${otp}\nIt expires in 30 minutes and can be tried up to 5 times.\n\nOr open this link: ${resetUrl}\n\nIf you didn't ask to reset your password, ignore this email and your password won't change.`,
+          emailHtml({
+            preheader: `Your code is ${otp}. It expires in 30 minutes.`,
+            heading: "Reset your password",
+            intro: `Hi ${escapeHtml(user.display_name)}, enter this code on the reset page, or use the button below.`,
+            code: otp,
+            button: { label: "Choose a new password", url: resetUrl },
+            footnote: "The code and the link expire in 30 minutes and work once. If you didn't ask to reset your password, ignore this email and your password won't change.",
+          }),
+        );
       } catch (error) {
         await q("DELETE FROM password_resets WHERE token_hash=$1", [hashToken(token)]);
         console.error("Password reset email failed:", error);
@@ -412,13 +416,183 @@ app.post(
   }),
 );
 
+// Report a concern. Public, so people without an account (or locked out of
+// one) can still reach us. A valid session links the report to the account.
+const CONCERN_CATEGORIES = new Set(["abuse", "security", "privacy", "copyright", "account", "other"]);
+const concernLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "You have sent several reports in the last hour. Please wait a while and try again." },
+});
+app.post(
+  "/api/concerns",
+  concernLimiter,
+  h(async (req, res) => {
+    const category = String(req.body?.category ?? "");
+    const name = String(req.body?.name ?? "").trim().slice(0, 80);
+    const email = String(req.body?.email ?? "").trim().toLowerCase();
+    const subject = String(req.body?.subject ?? "").replace(/\s+/g, " ").trim();
+    const details = String(req.body?.details ?? "").trim();
+    const link = String(req.body?.link ?? "").trim();
+    if (!CONCERN_CATEGORIES.has(category)) return res.status(400).json({ error: "Choose what your report is about" });
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      return res.status(400).json({ error: "Enter a valid email address so we can reply" });
+    if (subject.length < 4 || subject.length > 120) return res.status(400).json({ error: "Add a short summary of 4 to 120 characters" });
+    if (details.length < 20 || details.length > 5000) return res.status(400).json({ error: "Describe what happened in 20 to 5,000 characters" });
+    if (link && (link.length > 500 || !/^https?:\/\/\S+$/i.test(link)))
+      return res.status(400).json({ error: "Links must start with http:// or https://" });
+
+    const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    const reporter = token ? await verifySession(token) : null;
+    const reference = `TF-${randomBytes(4).toString("hex").toUpperCase()}`;
+    await q(
+      "INSERT INTO concerns(reference,category,name,email,user_id,subject,details,link) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+      [reference, category, name || null, email, reporter?.sub ?? null, subject, details, link || null],
+    );
+    // Only the team is emailed. Mailing the reporter would let anyone use
+    // this form to send mail to an address they don't own.
+    if (SUPPORT_EMAIL && mailer && SMTP_FROM) {
+      const lines = [`Reference: ${reference}`, `Category: ${category}`, `From: ${name || "(no name)"} <${email}>`, `Account: ${reporter ? reporter.sub : "not signed in"}`, `Link: ${link || "(none)"}`, "", subject, "", details];
+      await sendEmail(
+        SUPPORT_EMAIL,
+        `[${category}] ${subject} (${reference})`,
+        lines.join("\n"),
+        emailHtml({ preheader: subject, heading: `New report: ${subject}`, intro: lines.map(escapeHtml).join("<br>") }),
+      ).catch((error) => console.error("Could not email concern", reference, error));
+    }
+    res.status(201).json({ reference });
+  }),
+);
+
 app.get(
   "/api/me",
   auth,
   h(async (_req, res) => {
-    const u = (await q("SELECT id,email,display_name,job_title,created_at,last_login_at FROM users WHERE id=$1", [me(res).sub])).rows[0];
+    const u = (await q("SELECT id,email,display_name,job_title,created_at,last_login_at,terms_version,age_confirmed_at FROM users WHERE id=$1", [me(res).sub])).rows[0];
     if (!u) return res.status(404).json({ error: "Account not found" });
-    res.json(u);
+    const { terms_version: termsVersion, age_confirmed_at: ageConfirmedAt, ...profile } = u;
+    // The app asks for these before anything else when either is true.
+    res.json({ ...profile, needs_terms: termsVersion !== TERMS_VERSION, needs_age: !ageConfirmedAt, terms_version: TERMS_VERSION });
+  }),
+);
+
+// Accepts the current Terms of Service. Accounts made before the age check
+// existed confirm their age here too; the date of birth is not stored.
+app.post(
+  "/api/me/accept-terms",
+  auth,
+  h(async (req, res) => {
+    if (req.body?.accept !== true) return res.status(400).json({ error: "Agree to the terms to keep using TaskFlow" });
+    const u = (await q("SELECT age_confirmed_at FROM users WHERE id=$1", [me(res).sub])).rows[0];
+    if (!u) return res.status(404).json({ error: "Account not found" });
+    if (!u.age_confirmed_at) {
+      const age = ageProblem(req.body?.birth_date);
+      if (age) return res.status(age.underAge ? 403 : 400).json({ error: age.error, ...(age.underAge && { code: "under_age" }) });
+    }
+    await q(
+      "UPDATE users SET terms_version=$2, terms_accepted_at=now(), age_confirmed_at=COALESCE(age_confirmed_at, now()) WHERE id=$1",
+      [me(res).sub, TERMS_VERSION],
+    );
+    res.json({ ok: true, terms_version: TERMS_VERSION });
+  }),
+);
+
+// Everything tied to the account, as one JSON file (Privacy Policy, "Your choices").
+app.get(
+  "/api/me/export",
+  limiter,
+  auth,
+  h(async (_req, res) => {
+    const id = me(res).sub;
+    const all = (sql: string) => q(sql, [id]).then((r) => r.rows);
+    const [account] = await all(
+      "SELECT id,email,display_name,job_title,created_at,last_login_at,terms_version,terms_accepted_at,age_confirmed_at FROM users WHERE id=$1",
+    );
+    if (!account) return res.status(404).json({ error: "Account not found" });
+    const [workspaces, projects, tasks, comments, timeEntries, attachments, posts, replies, activity, notifications, notificationSettings, reports] =
+      await Promise.all([
+        all(`SELECT w.id,w.name,m.role,m.created_at AS joined_at FROM workspaces w
+             JOIN workspace_members m ON m.workspace_id=w.id WHERE m.user_id=$1 ORDER BY m.created_at`),
+        all(`SELECT p.id,p.workspace_id,p.name,p.description,pm.role,p.starts_on,p.due_date,p.archived_at,p.created_at FROM projects p
+             JOIN project_members pm ON pm.project_id=p.id WHERE pm.user_id=$1 ORDER BY p.created_at`),
+        all(`SELECT t.id,t.issue_key,t.project_id,p.name AS project,t.title,t.description,t.acceptance_criteria,t.status,t.priority,
+                    t.tags,t.start_date,t.due_date,t.estimated_hours,t.logged_minutes,t.created_at,t.updated_at,
+                    (t.created_by=$1) AS created_by_you,(t.assignee_id=$1) AS assigned_to_you
+             FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.created_by=$1 OR t.assignee_id=$1 ORDER BY t.created_at`),
+        all(`SELECT c.id,c.task_id,t.title AS task,c.parent_id,c.body,c.created_at FROM comments c
+             JOIN tasks t ON t.id=c.task_id WHERE c.user_id=$1 ORDER BY c.created_at`),
+        all("SELECT id,task_id,started_at,ended_at,minutes,note,created_at FROM time_entries WHERE user_id=$1 ORDER BY started_at"),
+        all("SELECT id,task_id,filename,mime_type,size_bytes,created_at FROM attachments WHERE uploaded_by=$1 ORDER BY created_at"),
+        all("SELECT id,project_id,body,created_at,updated_at FROM community_posts WHERE author_id=$1 ORDER BY created_at"),
+        all("SELECT id,post_id,body,created_at FROM community_replies WHERE author_id=$1 ORDER BY created_at"),
+        all("SELECT id,project_id,task_id,action,details,created_at FROM activity_events WHERE actor_id=$1 ORDER BY created_at"),
+        all("SELECT id,message,project_id,task_id,read,created_at FROM notifications WHERE user_id=$1 ORDER BY created_at"),
+        all("SELECT event_type,in_app,email_enabled FROM notification_preferences WHERE user_id=$1 ORDER BY event_type"),
+        all("SELECT reference,category,subject,details,link,status,created_at FROM concerns WHERE user_id=$1 ORDER BY created_at"),
+      ]);
+    const exportedAt = new Date().toISOString();
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="taskflow-data-${exportedAt.slice(0, 10)}.json"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(JSON.stringify({
+      exported_at: exportedAt,
+      note: "Your TaskFlow data. Attachments are listed by name; download the files themselves from each task.",
+      account, workspaces, projects, tasks, comments, time_entries: timeEntries, attachments,
+      community: { posts, replies }, activity, notifications, notification_settings: notificationSettings, reports,
+    }, null, 2));
+  }),
+);
+
+// Deletes the account. Workspaces the person owns alone, and projects that
+// nobody else is in, go with it. Work in shared projects stays for the team
+// with the person's name removed (the foreign keys set it to NULL).
+app.delete(
+  "/api/me",
+  limiter,
+  auth,
+  h(async (req, res) => {
+    const id = me(res).sub;
+    const u = (await q("SELECT password_hash FROM users WHERE id=$1", [id])).rows[0];
+    if (!u) return res.status(404).json({ error: "Account not found" });
+    if (!(await bcrypt.compare(String(req.body?.password ?? ""), u.password_hash)))
+      return res.status(400).json({ error: "That password isn't right" });
+    const shared = (await q(
+      `SELECT w.id,w.name FROM workspaces w
+       WHERE w.owner_id=$1 AND EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id=w.id AND m.user_id<>$1)
+       ORDER BY w.created_at`,
+      [id],
+    )).rows as { id: string; name: string }[];
+    if (shared.length)
+      return res.status(409).json({
+        error: `You own ${shared.map((w) => w.name).join(", ")}, which other people use. Make someone else the owner on the Team page first.`,
+        code: "owns_shared_workspace",
+        workspaces: shared,
+      });
+
+    const goingProjects = `SELECT p.id FROM projects p
+      WHERE p.workspace_id IN (SELECT id FROM workspaces WHERE owner_id=$1)
+         OR (EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id=$1)
+             AND NOT EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id<>$1))`;
+    const client = await pool.connect();
+    let files: string[] = [];
+    try {
+      await client.query("BEGIN");
+      files = (await client.query(`SELECT stored_name FROM attachments WHERE project_id IN (${goingProjects})`, [id])).rows.map((r) => r.stored_name);
+      await client.query(`DELETE FROM projects WHERE id IN (${goingProjects})`, [id]);
+      await client.query("DELETE FROM workspaces WHERE owner_id=$1", [id]);
+      await client.query("DELETE FROM users WHERE id=$1", [id]);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+    io.in("user:" + id).disconnectSockets(true);
+    for (const file of files) fs.promises.unlink(path.join(UPLOADS_DIR, file)).catch(() => undefined);
+    res.json({ ok: true });
   }),
 );
 
@@ -568,6 +742,37 @@ app.delete(
       [wid, userId],
     );
     if (!removed.rowCount) return res.status(404).json({ error: "Member not found or cannot be removed" });
+    res.json({ ok: true });
+  }),
+);
+// Hands the workspace to another member. The old owner stays on as an admin.
+app.post(
+  "/api/workspaces/:id/transfer",
+  auth,
+  h(async (req, res) => {
+    const wid = routeId(req);
+    const userId = String(req.body?.user_id ?? "");
+    const myRole = await workspaceRole(wid, me(res).sub);
+    if (!myRole) return res.status(404).json({ error: "Workspace not found" });
+    if (myRole !== "owner") return res.status(403).json({ error: "Only the owner can hand over the workspace" });
+    if (userId === me(res).sub) return res.status(400).json({ error: "You already own this workspace" });
+    if (!(await workspaceRole(wid, userId))) return res.status(400).json({ error: "Choose someone who is already a member" });
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("UPDATE workspaces SET owner_id=$2 WHERE id=$1", [wid, userId]);
+      await client.query("UPDATE workspace_members SET role='admin' WHERE workspace_id=$1 AND user_id=$2", [wid, me(res).sub]);
+      await client.query("UPDATE workspace_members SET role='owner' WHERE workspace_id=$1 AND user_id=$2", [wid, userId]);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+    const workspace = (await q("SELECT name FROM workspaces WHERE id=$1", [wid])).rows[0];
+    await notify(userId, me(res).sub, `${me(res).name} made you the owner of workspace "${workspace.name}"`, "", null);
     res.json({ ok: true });
   }),
 );
@@ -883,9 +1088,18 @@ app.post(
     const projectName = escapeHtml(project.name);
     const inviteUrl = `${APP_URL.replace(/\/$/, "")}/signup?invite=${token}`;
     try {
-      await sendEmail(email, `${me(res).name} invited you to ${project.name} on Taskflow`,
-        `${me(res).name} invited you to collaborate on "${project.name}" in Taskflow.\n\nAccept the invitation: ${inviteUrl}\n\nThis invitation expires in 7 days.`,
-        `<div style="font-family:Arial,sans-serif;max-width:560px;margin:32px auto;color:#272438"><div style="font-size:22px;font-weight:700;color:#5142c8;margin-bottom:24px">Taskflow</div><div style="background:#f5f3ff;border-radius:14px;padding:28px"><div style="font-size:12px;letter-spacing:1px;color:#6251c2;font-weight:bold">YOU'RE INVITED</div><h1 style="font-size:26px;margin:12px 0">Good work happens together.</h1><p style="font-size:16px;line-height:1.6;color:#625e73"><b>${inviter}</b> invited you to join <b>${projectName}</b> on Taskflow.</p><a href="${inviteUrl}" style="display:inline-block;background:#5142c8;color:#fff;text-decoration:none;padding:13px 18px;border-radius:8px;font-weight:bold;margin-top:8px">Accept invitation</a><p style="font-size:12px;color:#777286;margin-top:22px">This link is for ${escapeHtml(email)} and expires in 7 days.</p></div></div>`);
+      await sendEmail(
+        email,
+        `${me(res).name} invited you to ${project.name} on TaskFlow`,
+        `${me(res).name} invited you to work on "${project.name}" in TaskFlow.\n\nAccept the invitation: ${inviteUrl}\n\nThis invitation expires in 7 days.`,
+        emailHtml({
+          preheader: `${me(res).name} invited you to ${project.name}`,
+          heading: `Join ${project.name} on TaskFlow`,
+          intro: `<b>${inviter}</b> invited you to work on <b>${projectName}</b> in TaskFlow.`,
+          button: { label: "Accept invitation", url: inviteUrl },
+          footnote: `This invitation is for ${escapeHtml(email)} and expires in 7 days.`,
+        }),
+      );
     } catch (error) {
       await q("DELETE FROM project_invites WHERE token=$1", [token]);
       console.error("Invitation email failed:", error);
@@ -1686,9 +1900,17 @@ app.post("/api/workspaces/:id/invites", auth, h(async (req, res) => {
   const inviteUrl = `${APP_URL.replace(/\/$/, "")}/signup?wsinvite=${token}`;
   if (email) {
     try {
-      await sendEmail(email, `You're invited to join "${ws.name}" on Taskflow`,
-        `${me(res).name} invited you to join the Taskflow workspace "${ws.name}" as ${role}.\n\nAccept: ${inviteUrl}\n\nThis link expires in 7 days.`,
-        `<div style="font-family:Arial,sans-serif;max-width:560px;margin:32px auto;color:#272438"><div style="font-size:22px;font-weight:700;color:#5142c8;margin-bottom:24px">Taskflow</div><p><b>${escapeHtml(me(res).name)}</b> invited you to <b>${escapeHtml(ws.name)}</b> as ${escapeHtml(role)}.</p><a href="${inviteUrl}" style="display:inline-block;background:#5142c8;color:#fff;text-decoration:none;padding:13px 18px;border-radius:8px;font-weight:bold">Accept invitation</a></div>`,
+      await sendEmail(
+        email,
+        `You're invited to join "${ws.name}" on TaskFlow`,
+        `${me(res).name} invited you to join the TaskFlow workspace "${ws.name}" as ${role}.\n\nAccept: ${inviteUrl}\n\nThis link expires in 7 days.`,
+        emailHtml({
+          preheader: `${me(res).name} invited you to ${ws.name}`,
+          heading: `Join ${ws.name} on TaskFlow`,
+          intro: `<b>${escapeHtml(me(res).name)}</b> invited you to the <b>${escapeHtml(ws.name)}</b> workspace as ${role === "admin" ? "an admin" : `a ${escapeHtml(role)}`}.`,
+          button: { label: "Accept invitation", url: inviteUrl },
+          footnote: `This invitation is for ${escapeHtml(email)} and expires in 7 days.`,
+        }),
       );
     } catch (err) {
       await q("DELETE FROM workspace_invites WHERE token=$1", [token]);
@@ -2106,6 +2328,7 @@ export async function start() {
     server.listen(Number(PORT), () => resolve());
   });
   console.log(`API running on http://localhost:${PORT}`);
+  void checkMailer();
 }
 
 export { app, pool, server };

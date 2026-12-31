@@ -413,7 +413,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
                   Estimated effort (hours)
                   <input
                     type="number" min="0" max="10000" step="0.25" placeholder="e.g. 2.5"
-                    value={task.estimated_hours ?? ""}
+                    value={task.estimated_hours == null ? "" : Number(task.estimated_hours)}
                     onChange={(e) => patch({ estimated_hours: e.target.value === "" ? null : Number(e.target.value) })}
                   />
                 </label>

@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Copy, Link2, Mail, Search, UserMinus, UserPlus, X } from "lucide-react";
+import { Copy, Crown, Link2, Mail, Search, UserMinus, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import AppShell from "@/components/AppShell";
 import Avatar from "@/components/Avatar";
@@ -113,6 +113,21 @@ function TeamView() {
     }
   }
 
+  async function makeOwner(row: Row) {
+    if (!workspace) return;
+    const ok = window.confirm(
+      `Make ${row.display_name} the owner of ${workspace.name}? You’ll stay on as an admin. Only the new owner can hand it back.`,
+    );
+    if (!ok) return;
+    try {
+      await api(`/api/workspaces/${workspace.id}/transfer`, { method: "POST", body: JSON.stringify({ user_id: row.id }) });
+      toast.success(`${row.display_name} now owns ${workspace.name}`);
+      await load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
   async function remove(row: Row) {
     if (!workspace) return;
     const self = row.id === me;
@@ -170,15 +185,15 @@ function TeamView() {
         {loading ? (
           <div className="skeleton" style={{ height: 260 }} />
         ) : (
-          <div className="table-scroll">
-            <table className="data-table">
+          <div className="table-scroll team-table-wrap">
+            <table className="data-table team-table">
               <thead>
                 <tr>
                   <th scope="col">Name</th>
-                  <th scope="col">Role</th>
+                  <th scope="col" className="col-role">Role</th>
                   <th scope="col">Active work</th>
-                  <th scope="col">Overdue</th>
-                  <th scope="col">Done (7d)</th>
+                  <th scope="col" className="col-overdue">Overdue</th>
+                  <th scope="col" className="col-done">Done (7d)</th>
                   <th scope="col">Status</th>
                   <th scope="col" className="col-action">Action</th>
                 </tr>
@@ -186,6 +201,7 @@ function TeamView() {
               <tbody>
                 {filtered.map((row) => {
                   const items: PanelMenuItem[] = [{ label: "Send email", icon: Mail, onSelect: () => window.location.assign(`mailto:${row.email}`) }];
+                  if (workspace?.role === "owner" && row.id !== me) items.push({ label: "Make owner", icon: Crown, onSelect: () => makeOwner(row) });
                   if (canManage && row.role !== "owner" && row.id !== me) {
                     items.push(
                       row.role === "admin"
@@ -203,13 +219,14 @@ function TeamView() {
                           <div>
                             <b>{row.display_name}{row.id === me && <span className="you-tag">You</span>}</b>
                             <small>{row.job_title || row.email}</small>
+                            <span className={`role-tag role-${row.role} person-role`}>{ROLE_LABEL[row.role] ?? row.role}</span>
                           </div>
                         </div>
                       </td>
-                      <td><span className={`role-tag role-${row.role}`}>{ROLE_LABEL[row.role] ?? row.role}</span></td>
+                      <td className="col-role"><span className={`role-tag role-${row.role}`}>{ROLE_LABEL[row.role] ?? row.role}</span></td>
                       <td>{row.open_count}</td>
-                      <td>{row.overdue_count}</td>
-                      <td>{row.done_week}</td>
+                      <td className="col-overdue">{row.overdue_count}</td>
+                      <td className="col-done">{row.done_week}</td>
                       <td><span className={`pill pill-dot ${PILL[row.state]}`}>{WORKLOAD_LABEL[row.state]}</span></td>
                       <td className="col-action"><PanelMenu size="sm" label={`Actions for ${row.display_name}`} items={items} /></td>
                     </tr>
