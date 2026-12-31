@@ -3,7 +3,10 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ArrowLeft, ArrowRight, CircleCheck, Hash, Mail } from "lucide-react";
 import { api } from "@/lib/api";
+import AuthLayout from "@/components/auth/AuthLayout";
+import PasswordField, { passwordIsValid } from "@/components/auth/PasswordField";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -17,22 +20,100 @@ export default function ForgotPasswordPage() {
   const [busy, setBusy] = useState(false);
 
   async function requestReset(e: FormEvent) {
-    e.preventDefault(); setBusy(true); setError(""); setMessage("");
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
     try {
       const result = await api<{ message: string }>("/api/password/forgot", { method: "POST", body: JSON.stringify({ email }) });
-      setMessage(result.message); setSent(true);
-    } catch (err) { setError((err as Error).message); }
-    finally { setBusy(false); }
+      setMessage(result.message);
+      setSent(true);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
+
   async function resetWithCode(e: FormEvent) {
-    e.preventDefault(); setBusy(true); setError("");
-    if (password !== confirm) { setError("The passwords don’t match."); setBusy(false); return; }
+    e.preventDefault();
+    setError("");
+    if (password !== confirm) {
+      setError("The passwords don’t match.");
+      return;
+    }
+    setBusy(true);
     try {
       await api("/api/password/reset", { method: "POST", body: JSON.stringify({ email, otp, password }) });
       router.replace("/login?passwordReset=1");
-    } catch (err) { setError((err as Error).message); }
-    finally { setBusy(false); }
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
   }
 
-  return <main className="auth-shell"><section className="auth-story"><Link className="brand auth-brand" href="/"><span className="brand-mark"><span/><span/><span/><span/></span><span>taskflow</span></Link><div className="story-content"><span className="story-kicker"><i/> YOUR ACCOUNT, YOURS AGAIN</span><h1>A fresh start<br/>is just a link<br/><span>away.</span></h1><p>We’ll send a secure link and a one-time code to your inbox so you can get back to good work.</p></div><span className="auth-story-foot">A calmer corner of the internet for getting things done.</span></section><section className="auth-panel"><div className="auth-mobile-brand"><Link className="brand" href="/"><span className="brand-mark"><span/><span/><span/><span/></span><span>taskflow</span></Link></div><div className="auth-form-wrap"><div className="auth-eyebrow"><span>✦</span> PASSWORD RECOVERY</div><h2>{sent ? "Check your inbox." : "Forgot your password?"}</h2><p className="auth-subtitle">{sent ? "Enter the 6-digit code from the email and choose a new password, or use the reset link in that email." : "Enter the email on your account and we’ll send a reset link and a one-time code."}</p>{!sent ? <form className="auth-form" onSubmit={requestReset}><label>Email address<div className="input-shell"><span className="input-icon">✉</span><input type="email" autoComplete="email" required placeholder="you@company.com" value={email} onChange={e=>setEmail(e.target.value)}/></div></label>{error&&<p className="auth-error" role="alert">{error}</p>}<button className="button button-primary auth-submit" disabled={busy}>{busy?"Sending reset details…":"Send reset details"}<span>↗</span></button></form> : <form className="auth-form" onSubmit={resetWithCode}><p className="settings-success" role="status">✓ {message}</p><label>6-digit email code<div className="input-shell"><span className="input-icon">#</span><input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required placeholder="000000" value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g, "").slice(0,6))}/></div></label><label>New password<div className="input-shell"><span className="input-icon">⌑</span><input type="password" autoComplete="new-password" minLength={8} required placeholder="At least 8 characters" value={password} onChange={e=>setPassword(e.target.value)}/></div></label><label>Confirm new password<div className="input-shell"><span className="input-icon">⌑</span><input type="password" autoComplete="new-password" minLength={8} required placeholder="Enter it one more time" value={confirm} onChange={e=>setConfirm(e.target.value)}/></div></label>{error&&<p className="auth-error" role="alert">{error}</p>}<button className="button button-primary auth-submit" disabled={busy}>{busy?"Updating password…":"Verify code & reset password"}<span>↗</span></button><button type="button" className="resend-code-button" disabled={busy} onClick={()=>{setSent(false);setOtp("");setPassword("");setConfirm("");setError("");}}>Send a new code</button></form>}<div className="auth-switch"><Link href="/login">← Back to sign in</Link></div></div><footer className="auth-footer"><Link href="/">← Back to Taskflow</Link><span>© 2026 Taskflow</span></footer></section></main>;
+  return (
+    <AuthLayout
+      title={sent ? "Check your inbox" : "Forgot your password?"}
+      subtitle={
+        sent
+          ? <>Enter the 6-digit code we sent to <b>{email}</b> and choose a new password, or use the reset link in that email.</>
+          : "Enter the email on your account and we’ll send a reset link and a one-time code."
+      }
+      footer={<Link href="/login"><ArrowLeft size={14} aria-hidden="true" /> Back to sign in</Link>}
+    >
+      {!sent ? (
+        <form className="auth-form" onSubmit={requestReset}>
+          <div className="field">
+            <label htmlFor="fp-email">Email</label>
+            <div className="field-control">
+              <Mail size={17} className="field-icon" aria-hidden="true" />
+              <input id="fp-email" className="input" type="email" autoComplete="email" required autoFocus placeholder="name@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+          </div>
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <button className="button button-primary button-lg button-block" disabled={busy}>
+            {busy ? "Sending…" : "Send reset instructions"} {!busy && <ArrowRight size={17} aria-hidden="true" />}
+          </button>
+        </form>
+      ) : (
+        <form className="auth-form" onSubmit={resetWithCode}>
+          <p className="auth-notice" role="status"><CircleCheck size={16} aria-hidden="true" /> {message}</p>
+          <div className="field">
+            <label htmlFor="fp-code">6-digit code</label>
+            <div className="field-control">
+              <Hash size={17} className="field-icon" aria-hidden="true" />
+              <input
+                id="fp-code"
+                className="input input-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                autoFocus
+                placeholder="000000"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              />
+            </div>
+          </div>
+          <PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" placeholder="Create a new password" showRules />
+          <PasswordField label="Confirm new password" name="confirm" value={confirm} onChange={setConfirm} autoComplete="new-password" placeholder="Enter it again" />
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <button className="button button-primary button-lg button-block" disabled={busy || otp.length !== 6 || !passwordIsValid(password)}>
+            {busy ? "Updating password…" : "Reset password"}
+          </button>
+          <button
+            type="button"
+            className="auth-link auth-link-center"
+            disabled={busy}
+            onClick={() => { setSent(false); setOtp(""); setPassword(""); setConfirm(""); setError(""); }}
+          >
+            Didn’t get it? Send a new code
+          </button>
+        </form>
+      )}
+    </AuthLayout>
+  );
 }
