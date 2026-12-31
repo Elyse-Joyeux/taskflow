@@ -77,19 +77,17 @@ export default function RecurringTasksPage() {
   return (
     <AppShell>
       <div className="wrap" id="main">
-        <div className="workspace-intro">
+        <div className="page-head">
           <div>
-            <span className="workspace-overline">
-              <Link href={`/projects/${id}`} className="breadcrumb-link">{projectName}</Link> › RECURRING
-            </span>
+            <span className="page-crumb"><Link href={`/projects/${id}`}>{projectName}</Link> / Recurring</span>
             <h1>Recurring tasks</h1>
-            <p>Templates that automatically create tasks on a repeating schedule.</p>
+            <p>Templates that create a task on a schedule, like a weekly report.</p>
           </div>
-          {canManage && <button className="button button-primary" onClick={() => { setShowForm(true); setError(""); }}>＋ New template</button>}
+          {canManage && <button className="button button-primary" onClick={() => { setShowForm(true); setError(""); }}>New template</button>}
         </div>
 
         {error   && <p className="auth-error" role="alert">{error}</p>}
-        {success && <p className="workspace-success" role="status">✓ {success}</p>}
+        {success && <p className="workspace-success" role="status">{success}</p>}
 
         {showForm && canManage && (
           <section className="settings-card" style={{ marginBottom: 24 }}>
@@ -141,9 +139,8 @@ export default function RecurringTasksPage() {
 
         {templates.length === 0 && !showForm && (
           <div className="empty-state">
-            <div className="empty-illustration">↻</div>
             <h3>No recurring tasks</h3>
-            <p>Create templates to auto-generate tasks on a schedule.</p>
+            <p>A template creates a new task on its schedule, for example every Monday.</p>
           </div>
         )}
 

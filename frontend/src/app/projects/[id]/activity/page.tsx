@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { ArrowLeft, ArrowRightLeft, ChevronLeft, ChevronRight, CirclePlus, Flag, type LucideIcon, Megaphone, MessageCircle, Pencil, Trash2, UserPlus } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { api, getToken } from "@/lib/api";
 
@@ -35,18 +36,18 @@ function actionLabel(action: string) {
     "milestone.created":     "created a milestone",
     "community.posted":      "posted in community",
   };
-  return map[action] ?? action.replace(/\./g, " › ").replace(/_/g, " ");
+  return map[action] ?? action.replace(/\./g, " ").replace(/_/g, " ");
 }
 
-const ACTION_ICON: Record<string, string> = {
-  "task.created": "✚",
-  "task.updated": "✎",
-  "task.status_changed": "↗",
-  "task.deleted": "⌫",
-  "task.commented": "◯",
-  "member.added": "＋",
-  "milestone.created": "◈",
-  "community.posted": "✳",
+const ACTION_ICON: Record<string, LucideIcon> = {
+  "task.created": CirclePlus,
+  "task.updated": Pencil,
+  "task.status_changed": ArrowRightLeft,
+  "task.deleted": Trash2,
+  "task.commented": MessageCircle,
+  "member.added": UserPlus,
+  "milestone.created": Flag,
+  "community.posted": Megaphone,
 };
 
 export default function ProjectActivityPage() {
@@ -80,15 +81,13 @@ export default function ProjectActivityPage() {
   return (
     <AppShell>
       <div className="wrap" id="main">
-        <div className="workspace-intro">
+        <div className="page-head">
           <div>
-            <span className="workspace-overline">
-              <Link href={`/projects/${id}`} className="breadcrumb-link">{projectName}</Link> › ACTIVITY
-            </span>
+            <span className="page-crumb"><Link href={`/projects/${id}`}>{projectName}</Link> / Activity</span>
             <h1>Activity feed</h1>
-            <p>Every change, comment, and member action in this project.</p>
+            <p>Changes, comments and membership updates in this project.</p>
           </div>
-          <Link className="button button-quiet" href={`/projects/${id}`}>← Back to board</Link>
+          <Link className="button button-quiet" href={`/projects/${id}`}><ArrowLeft size={15} aria-hidden="true" /> Back to board</Link>
         </div>
 
         {error && <p className="auth-error" role="alert">{error}</p>}
@@ -98,14 +97,15 @@ export default function ProjectActivityPage() {
           <div className="community-activity-list">
             {events.length === 0 && !loading && (
               <div className="empty-state" style={{ padding: "32px 0" }}>
-                <span style={{ fontSize: 32 }}>✳</span>
                 <h3>No activity yet</h3>
-                <p>Project actions will appear here as your team gets moving.</p>
+                <p>Changes to tasks and members will show up here.</p>
               </div>
             )}
-            {events.map((ev) => (
+            {events.map((ev) => {
+              const Icon = ACTION_ICON[ev.action] ?? Pencil;
+              return (
               <article className="community-activity activity-feed-item" key={ev.id}>
-                <span className="activity-icon-circle">{ACTION_ICON[ev.action] ?? "✦"}</span>
+                <span className="activity-icon-circle"><Icon size={15} aria-hidden="true" /></span>
                 <div className="activity-feed-content">
                   <p>
                     <b>{ev.actor_name || "Someone"}</b> {actionLabel(ev.action)}
@@ -121,14 +121,15 @@ export default function ProjectActivityPage() {
                   <time className="activity-time">{new Date(ev.created_at).toLocaleString()}</time>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
 
           {pages > 1 && (
             <div className="pagination-row">
-              <button className="button button-quiet" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>← Previous</button>
+              <button className="button button-quiet" disabled={page <= 1} onClick={() => setPage(p => p - 1)}><ChevronLeft size={15} aria-hidden="true" /> Previous</button>
               <span>Page {page} of {pages}</span>
-              <button className="button button-quiet" disabled={page >= pages} onClick={() => setPage(p => p + 1)}>Next →</button>
+              <button className="button button-quiet" disabled={page >= pages} onClick={() => setPage(p => p + 1)}>Next <ChevronRight size={15} aria-hidden="true" /></button>
             </div>
           )}
         </section>

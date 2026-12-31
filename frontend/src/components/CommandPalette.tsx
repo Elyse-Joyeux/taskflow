@@ -4,6 +4,10 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { api, getWorkspaceId, setWorkspaceId } from "@/lib/api";
+import {
+  Building2, ChartColumn, CircleUser, CornerDownLeft, FolderKanban, LayoutGrid, ListChecks, MessagesSquare,
+  Monitor, Moon, Plus, Search, Settings, Sun, Workflow, CalendarDays, SquareCheck, type LucideIcon,
+} from "lucide-react";
 import { useTheme } from "@/components/ThemeProvider";
 import type { Task, Workspace } from "@/lib/types";
 
@@ -21,7 +25,7 @@ interface PaletteItem {
   label: string;
   sublabel?: string;
   category: string;
-  icon: string;
+  icon: LucideIcon;
   run: () => void;
 }
 
@@ -79,16 +83,16 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   // Build navigation & action items
   const navItems = [
-    { id: "nav-projects", label: "Projects", category: "Navigation", icon: "▦", run: () => router.push("/projects") },
-    { id: "nav-mytasks", label: "My tasks", category: "Navigation", icon: "✓", run: () => router.push("/my-tasks") },
-    { id: "nav-calendar", label: "Calendar", category: "Navigation", icon: "◷", run: () => router.push("/calendar") },
-    { id: "nav-dashboard", label: "Dashboard", category: "Navigation", icon: "◫", run: () => router.push("/dashboard") },
-    { id: "nav-analytics", label: "Analytics", category: "Navigation", icon: "▲", run: () => router.push("/analytics") },
-    { id: "nav-search", label: "Search tasks", category: "Navigation", icon: "⌕", run: () => router.push("/search") },
-    { id: "nav-community", label: "Community", category: "Navigation", icon: "✦", run: () => router.push("/community") },
-    { id: "nav-automations", label: "Automations", category: "Navigation", icon: "⚡", run: () => router.push("/automations") },
-    { id: "nav-settings", label: "Account settings", category: "Navigation", icon: "⚙", run: () => router.push("/settings") },
-    { id: "nav-profile", label: "My profile", category: "Navigation", icon: "◉", run: () => router.push("/profile") },
+    { id: "nav-projects", label: "Projects", category: "Navigation", icon: FolderKanban, run: () => router.push("/projects") },
+    { id: "nav-mytasks", label: "My tasks", category: "Navigation", icon: ListChecks, run: () => router.push("/my-tasks") },
+    { id: "nav-calendar", label: "Calendar", category: "Navigation", icon: CalendarDays, run: () => router.push("/calendar") },
+    { id: "nav-dashboard", label: "Dashboard", category: "Navigation", icon: LayoutGrid, run: () => router.push("/dashboard") },
+    { id: "nav-analytics", label: "Analytics", category: "Navigation", icon: ChartColumn, run: () => router.push("/analytics") },
+    { id: "nav-search", label: "Search tasks", category: "Navigation", icon: Search, run: () => router.push("/search") },
+    { id: "nav-community", label: "Community", category: "Navigation", icon: MessagesSquare, run: () => router.push("/community") },
+    { id: "nav-automations", label: "Automations", category: "Navigation", icon: Workflow, run: () => router.push("/automations") },
+    { id: "nav-settings", label: "Account settings", category: "Navigation", icon: Settings, run: () => router.push("/settings") },
+    { id: "nav-profile", label: "My profile", category: "Navigation", icon: CircleUser, run: () => router.push("/profile") },
   ];
 
   const actionItems = [
@@ -96,7 +100,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
       id: "act-new-task",
       label: "New task (focus composer)",
       category: "Actions",
-      icon: "＋",
+      icon: Plus,
       run: () => {
         const composer = document.querySelector<HTMLInputElement>(".col input, .workspace-create input");
         if (composer) {
@@ -110,7 +114,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
       id: "act-focus-search",
       label: "Focus board search",
       category: "Actions",
-      icon: "⌕",
+      icon: Search,
       run: () => {
         const searchInput = document.querySelector<HTMLInputElement>(".board-search input, .search-form input");
         if (searchInput) {
@@ -122,23 +126,23 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
     },
     {
       id: "act-theme-light",
-      label: `Switch theme to Light ${theme === "light" ? "✓" : ""}`,
+      label: `Switch theme to Light${theme === "light" ? " (current)" : ""}`,
       category: "Preferences",
-      icon: "☼",
+      icon: Sun,
       run: () => setTheme("light"),
     },
     {
       id: "act-theme-dark",
-      label: `Switch theme to Dark ${theme === "dark" ? "✓" : ""}`,
+      label: `Switch theme to Dark${theme === "dark" ? " (current)" : ""}`,
       category: "Preferences",
-      icon: "☽",
+      icon: Moon,
       run: () => setTheme("dark"),
     },
     {
       id: "act-theme-system",
-      label: `Switch theme to System ${theme === "system" ? "✓" : ""}`,
+      label: `Switch theme to System${theme === "system" ? " (current)" : ""}`,
       category: "Preferences",
-      icon: "◐",
+      icon: Monitor,
       run: () => setTheme("system"),
     },
   ];
@@ -147,7 +151,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
     id: `ws-${w.id}`,
     label: `Switch workspace: ${w.name}`,
     category: "Workspaces",
-    icon: "▦",
+    icon: Building2,
     run: () => {
       setWorkspaceId(w.id);
     },
@@ -158,7 +162,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
     label: t.title,
     sublabel: `${t.project_name || "Project"} · ${t.status}`,
     category: "Tasks",
-    icon: "✓",
+    icon: SquareCheck,
     run: () => {
       if (t.project_id) {
         router.push(`/projects/${t.project_id}?task=${t.id}`);
@@ -223,7 +227,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
             aria-label="Command palette"
           >
             <div className="palette-search-row">
-              <span className="palette-search-icon">⌕</span>
+              <Search className="palette-search-icon" size={17} aria-hidden="true" />
               <input
                 ref={inputRef}
                 className="palette-input"
@@ -266,14 +270,14 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
                       role="option"
                       aria-selected={isSelected}
                     >
-                      <span className="palette-item-icon">{item.icon}</span>
+                      <span className="palette-item-icon"><item.icon size={15} aria-hidden="true" /></span>
                       <div className="palette-item-copy">
                         <span className="palette-item-label">{item.label}</span>
                         {Boolean(item.sublabel) && (
                           <small className="palette-item-sublabel">{item.sublabel}</small>
                         )}
                       </div>
-                      <span className="palette-item-arrow">↵</span>
+                      <CornerDownLeft className="palette-item-arrow" size={14} aria-hidden="true" />
                     </div>
                   </React.Fragment>
                 );

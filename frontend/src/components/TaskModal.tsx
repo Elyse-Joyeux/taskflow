@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { toast } from "sonner";
+import { Eye, EyeOff, FileImage, FileText, Paperclip, Upload, X } from "lucide-react";
 import { api, getToken } from "@/lib/api";
 import { getSocket } from "@/lib/socket";
 import { STATUS_LABEL, WORKFLOW } from "@/lib/types";
@@ -56,7 +57,7 @@ function timeAgo(value: string) {
 }
 
 function actionLabel(action: string) {
-  return action.replace(/\./g, " › ").replace(/_/g, " ");
+  return action.replace(/\./g, " ").replace(/_/g, " ");
 }
 
 export default function TaskModal({ task, members, onClose, onUpdate, onDelete }: Props) {
@@ -139,7 +140,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
     finally { setSaving(false); }
   }
 
-  // ── Checklist ────────────────────────────────────────────────
+  // Checklist
   async function addCheckItem(e: FormEvent) {
     e.preventDefault();
     if (!newCheckItem.trim()) return;
@@ -159,7 +160,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
     catch (e) { setError((e as Error).message); }
   }
 
-  // ── Subtasks ─────────────────────────────────────────────────
+  // Subtasks
   async function addSubtask(e: FormEvent) {
     e.preventDefault();
     if (!newSubtask.trim()) return;
@@ -179,7 +180,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
     catch (e) { setError((e as Error).message); }
   }
 
-  // ── Dependencies ─────────────────────────────────────────────
+  // Dependencies
   async function searchDeps(q: string) {
     if (!q.trim()) { setDepResults([]); return; }
     setDepSearching(true);
@@ -202,7 +203,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
     catch (e) { setError((e as Error).message); }
   }
 
-  // ── Attachments ──────────────────────────────────────────────
+  // Attachments
   async function uploadFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;
     setUploading(true); setError("");
@@ -227,7 +228,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
     catch (e) { setError((e as Error).message); }
   }
 
-  // ── Comments ─────────────────────────────────────────────────
+  // Comments
   async function sendComment(e: FormEvent) {
     e.preventDefault(); if (!commentText.trim()) return;
     try {
@@ -237,7 +238,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
     } catch (e) { setError((e as Error).message); }
   }
 
-  // ── Watchers ─────────────────────────────────────────────────
+  // Watchers
   async function toggleWatch() {
     try {
       if (watching) {
@@ -252,7 +253,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
     } catch (e) { setError((e as Error).message); }
   }
 
-  // ── Delete task ───────────────────────────────────────────────
+  // Delete task
   async function remove() {
     if (!confirm("Delete this task? This also removes its checklist and comments.")) return;
     try {
@@ -296,9 +297,9 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
         exit={reduceMotion ? undefined : { opacity: 0, scale: 0.96, y: 12 }}
         transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }}
       >
-        {/* ── Header ── */}
+        {/* Header */}
         <div className="task-modal-top">
-          <span className="workspace-overline">TASK DETAILS</span>
+          <span className="task-modal-label">Task</span>
           <div className="task-modal-actions">
             <button
               className={`watcher-button${watching ? " is-watching" : ""}`}
@@ -306,14 +307,14 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
               title={watching ? "Stop watching" : "Watch this task"}
               aria-label={watching ? "Unwatch task" : "Watch task"}
             >
-              {watching ? "👁 Watching" : "👁 Watch"}
+              {watching ? <><EyeOff size={14} aria-hidden="true" /> Unwatch</> : <><Eye size={14} aria-hidden="true" /> Watch</>}
             </button>
             <span className="save-indicator" aria-live="polite">{saving ? "Saving…" : ""}</span>
-            <button className="icon-button" onClick={onClose} aria-label="Close task details">×</button>
+            <button className="icon-button" onClick={onClose} aria-label="Close task details"><X size={16} aria-hidden="true" /></button>
           </div>
         </div>
 
-        {/* ── Title ── */}
+        {/* Title */}
         <input
           aria-label="Task title"
           className="task-title-input"
@@ -322,7 +323,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
           onBlur={(e) => e.target.value.trim() && e.target.value !== task.title && patch({ title: e.target.value.trim() })}
         />
 
-        {/* ── Watchers row ── */}
+        {/* Watchers row */}
         {watchers.length > 0 && (
           <div className="watchers-row">
             <span className="field-help">Watching: </span>
@@ -332,7 +333,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
           </div>
         )}
 
-        {/* ── Tabs ── */}
+        {/* Tabs */}
         <div className="task-modal-tabs" role="tablist">
           {TABS.map((t) => (
             <button
@@ -350,7 +351,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
 
         <div className="task-modal-body" role="tabpanel">
 
-          {/* ════ Details ════ */}
+          {/* Details */}
           {tab === "details" && (
             <>
               <label className="field-label">
@@ -433,7 +434,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
             </>
           )}
 
-          {/* ════ Checklist ════ */}
+          {/* Checklist */}
           {tab === "checklist" && (
             <section className="task-checklist">
               <div className="task-section-heading">
@@ -452,7 +453,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
                   <div className={`checklist-row${item.completed ? " is-complete" : ""}`} key={item.id}>
                     <input type="checkbox" checked={item.completed} onChange={() => toggleCheckItem(item)} id={`cl-${item.id}`} />
                     <label htmlFor={`cl-${item.id}`}>{item.title}</label>
-                    <button className="checklist-delete" onClick={() => deleteCheckItem(item)} aria-label={`Delete ${item.title}`}>×</button>
+                    <button className="checklist-delete" onClick={() => deleteCheckItem(item)} aria-label={`Delete ${item.title}`}><X size={14} aria-hidden="true" /></button>
                   </div>
                 ))}
               </div>
@@ -463,7 +464,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
             </section>
           )}
 
-          {/* ════ Subtasks ════ */}
+          {/* Subtasks */}
           {tab === "subtasks" && (
             <section className="task-checklist">
               <div className="task-section-heading">
@@ -482,7 +483,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
                   <div className={`checklist-row${sub.completed ? " is-complete" : ""}`} key={sub.id}>
                     <input type="checkbox" checked={sub.completed} onChange={() => toggleSubtask(sub)} id={`sub-${sub.id}`} />
                     <label htmlFor={`sub-${sub.id}`}>{sub.title}</label>
-                    <button className="checklist-delete" onClick={() => deleteSubtask(sub)} aria-label={`Delete subtask ${sub.title}`}>×</button>
+                    <button className="checklist-delete" onClick={() => deleteSubtask(sub)} aria-label={`Delete subtask ${sub.title}`}><X size={14} aria-hidden="true" /></button>
                   </div>
                 ))}
               </div>
@@ -493,7 +494,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
             </section>
           )}
 
-          {/* ════ Dependencies ════ */}
+          {/* Dependencies */}
           {tab === "dependencies" && (
             <section className="task-deps">
               <div className="task-section-heading">
@@ -509,7 +510,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
                     <span className={`status-dot status-${dep.status}`} />
                     <span className="dep-title">{dep.title}</span>
                     <span className={`priority-badge priority-${dep.status}`}>{STATUS_LABEL[dep.status] ?? dep.status}</span>
-                    <button className="checklist-delete" onClick={() => removeDep(dep)} aria-label={`Remove dependency ${dep.title}`}>×</button>
+                    <button className="checklist-delete" onClick={() => removeDep(dep)} aria-label={`Remove dependency ${dep.title}`}><X size={14} aria-hidden="true" /></button>
                   </div>
                 ))}
               </div>
@@ -538,7 +539,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
             </section>
           )}
 
-          {/* ════ Attachments ════ */}
+          {/* Attachments */}
           {tab === "attachments" && (
             <section className="task-attachments">
               <div className="task-section-heading">
@@ -551,7 +552,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
               <div className="attachment-list">
                 {attachments.map((att) => (
                   <div className="attachment-row" key={att.id}>
-                    <span className="attachment-icon">{att.mime_type.startsWith("image/") ? "🖼" : att.mime_type === "application/pdf" ? "📄" : "📎"}</span>
+                    <span className="attachment-icon">{att.mime_type.startsWith("image/") ? <FileImage size={16} aria-hidden="true" /> : att.mime_type === "application/pdf" ? <FileText size={16} aria-hidden="true" /> : <Paperclip size={16} aria-hidden="true" />}</span>
                     <div className="attachment-info">
                       <a
                         href={`${API_URL}/uploads/${att.id}`}
@@ -572,7 +573,7 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
                       </a>
                       <small>{formatBytes(att.size_bytes)} · {timeAgo(att.created_at)}</small>
                     </div>
-                    <button className="checklist-delete" onClick={() => deleteAttachment(att)} aria-label={`Delete ${att.filename}`}>×</button>
+                    <button className="checklist-delete" onClick={() => deleteAttachment(att)} aria-label={`Delete ${att.filename}`}><X size={14} aria-hidden="true" /></button>
                   </div>
                 ))}
               </div>
@@ -586,14 +587,14 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
                   accept="image/*,.pdf,.txt,.csv,.docx,.xlsx,.zip"
                 />
                 <label htmlFor="att-upload" className={`button button-quiet upload-label${uploading ? " disabled" : ""}`}>
-                  {uploading ? "Uploading…" : "＋ Upload file"}
+                  {uploading ? "Uploading…" : <><Upload size={14} aria-hidden="true" /> Upload file</>}
                 </label>
                 <small className="field-help">Max 10 MB · images, PDFs, text, csv, docx, xlsx, zip</small>
               </div>
             </section>
           )}
 
-          {/* ════ Comments + Activity ════ */}
+          {/* Comments + Activity */}
           {tab === "comments" && (
             <>
               <section className="task-comments">

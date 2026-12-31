@@ -4,8 +4,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
-import AnimatedList from "@/components/bits/AnimatedList";
-import ClickSpark from "@/components/bits/ClickSpark";
+import { Check, ChevronRight, ListChecks } from "lucide-react";
 import { toast } from "sonner";
 import { api, getToken } from "@/lib/api";
 import { WORKFLOW, type Priority, type Status, type Task } from "@/lib/types";
@@ -71,17 +70,11 @@ export default function MyTasksPage() {
   return (
     <AppShell>
       <div className="wrap mytasks-wrap">
-        <div className="workspace-intro">
+        <div className="page-head">
           <div>
-            <span className="workspace-overline">YOUR PERSONAL VIEW</span>
             <h1>My tasks</h1>
-            <p>Everything assigned to you, all in one place.</p>
+            <p>Tasks assigned to you in this workspace.</p>
           </div>
-          <ClickSpark sparkColor="#7c6df0">
-            <Link className="button button-primary" href="/projects">
-              Browse projects <span>↗</span>
-            </Link>
-          </ClickSpark>
         </div>
 
         <div className="task-filter-bar">
@@ -114,7 +107,7 @@ export default function MyTasksPage() {
         {error && <p className="auth-error">{error}</p>}
         {loading && <p className="mut" role="status">Loading your tasks…</p>}
 
-        <AnimatedList className="assigned-task-list">
+        <div className="assigned-task-list">
           {visible.map((task) => (
             <article
               className="assigned-task"
@@ -127,7 +120,7 @@ export default function MyTasksPage() {
                 aria-label={task.status === "done" ? `Reopen ${task.title}` : `Complete ${task.title}`}
                 onClick={(event) => void completeTask(task, event)}
               >
-                {task.status === "done" ? "✓" : task.status === "in_progress" ? "↗" : ""}
+                {task.status === "done" && <Check size={14} strokeWidth={3} aria-hidden="true" />}
               </button>
               <div className="assigned-task-main">
                 <span className="assigned-project">{task.project_name}</span>
@@ -145,24 +138,18 @@ export default function MyTasksPage() {
                   ? `Due ${new Date(`${task.due_date.slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
                   : "No due date"}
               </span>
-              <span className="assigned-arrow">→</span>
+              <ChevronRight className="assigned-arrow" size={16} aria-hidden="true" />
             </article>
           ))}
-        </AnimatedList>
+        </div>
 
         {visible.length === 0 && !error && !loading && (
-          <div className="empty-state">
-            <div className="empty-illustration">✓</div>
-            <h3>
-              {filter === "all"
-                ? "Nothing assigned just yet."
-                : "No tasks in this view."}
-            </h3>
-            <p>When you’re assigned a task in a project, it will show up here.</p>
-            <Link className="button button-primary" href="/projects">
-              Explore your projects
-            </Link>
-          </div>
+          <section className="panel empty-panel">
+            <ListChecks size={28} aria-hidden="true" />
+            <h2>{filter === "all" ? "Nothing assigned to you" : "No tasks with this status"}</h2>
+            <p>Tasks assigned to you in any project show up here.</p>
+            <Link className="button button-secondary button-sm" href="/projects">Go to projects</Link>
+          </section>
         )}
       </div>
     </AppShell>

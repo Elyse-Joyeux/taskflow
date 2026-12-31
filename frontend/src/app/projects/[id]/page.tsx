@@ -25,9 +25,9 @@ import { CSS } from "@dnd-kit/utilities";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 
+import { Activity, CalendarDays, Check, Clock, Columns3, Flag, List, Pencil, Repeat, Search, Send, Trash2, UserPlus, X } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import TaskModal from "@/components/TaskModal";
-import ClickSpark from "@/components/bits/ClickSpark";
 import { api, getToken } from "@/lib/api";
 import { getSocket } from "@/lib/socket";
 import { STATUS_LABEL, WORKFLOW, type Priority, type Status, type Task, type User } from "@/lib/types";
@@ -47,7 +47,7 @@ type ProjectResponse = {
   tasks: Task[];
 };
 
-// ── Droppable Column Component ─────────────────────────────────
+// Droppable Column Component
 function DroppableColumn({
   col,
   count,
@@ -72,7 +72,7 @@ function DroppableColumn({
   );
 }
 
-// ── Sortable Task Card Component ──────────────────────────────
+// Sortable Task Card Component
 function SortableTaskCard({
   task,
   onOpen,
@@ -130,7 +130,7 @@ function SortableTaskCard({
                 onOpen();
               }}
             >
-              <span>✎</span> Edit task
+              <Pencil size={14} aria-hidden="true" /> Edit task
             </button>
             <button
               role="menuitem"
@@ -138,11 +138,11 @@ function SortableTaskCard({
                 onMarkComplete();
               }}
             >
-              <span>✓</span> Mark complete
+              <Check size={14} aria-hidden="true" /> Mark complete
             </button>
             <div className="task-menu-divider" />
             <button className="task-menu-danger" role="menuitem" onClick={onDelete}>
-              <span>⌫</span> Delete task
+              <Trash2 size={14} aria-hidden="true" /> Delete task
             </button>
           </div>
         )}
@@ -156,7 +156,7 @@ function SortableTaskCard({
         </span>
         {task.due_date && (
           <span className="due-badge">
-            ◷{" "}
+            <CalendarDays size={12} aria-hidden="true" />{" "}
             {new Date(`${task.due_date.slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, {
               month: "short",
               day: "numeric",
@@ -172,7 +172,7 @@ function SortableTaskCard({
         </div>
       )}
       {task.estimated_hours != null && (
-        <span className="task-estimate">◷ {task.estimated_hours}h estimate</span>
+        <span className="task-estimate"><Clock size={12} aria-hidden="true" /> {Number(task.estimated_hours)}h estimate</span>
       )}
       {task.assignee_name && (
         <div>
@@ -183,7 +183,7 @@ function SortableTaskCard({
   );
 }
 
-// ── Main Board Page Component ──────────────────────────────────
+// Main Board Page Component
 export default function Board() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -386,7 +386,7 @@ export default function Board() {
     }
   }
 
-  // ── Drag & Drop Handlers ──────────────────────────────────────
+  // Drag & Drop Handlers
   const handleDragStart = (event: DragStartEvent) => {
     setActiveTaskId(String(event.active.id));
   };
@@ -452,7 +452,7 @@ export default function Board() {
     }
   };
 
-  // ── Invites ──────────────────────────────────────────────────
+  // Invites
   async function invite() {
     if (!email.trim()) {
       toast.error("Enter their email address so we can send the invitation.");
@@ -529,7 +529,6 @@ export default function Board() {
         {/* Top Header Row */}
         <div className="board-page-head">
           <div>
-            <span className="workspace-overline">PROJECT</span>
             <h1 className="board-page-title">
               {project ? project.name : "Loading project…"}
             </h1>
@@ -557,13 +556,13 @@ export default function Board() {
           {/* Subpage Links */}
           <div className="board-header-links">
             <Link className="board-header-link" href={`/projects/${id}/milestones`}>
-              ◈ Milestones
+              <Flag size={14} aria-hidden="true" /> Milestones
             </Link>
             <Link className="board-header-link" href={`/projects/${id}/activity`}>
-              ✦ Activity
+              <Activity size={14} aria-hidden="true" /> Activity
             </Link>
             <Link className="board-header-link" href={`/projects/${id}/recurring`}>
-              ↻ Recurring
+              <Repeat size={14} aria-hidden="true" /> Recurring
             </Link>
           </div>
 
@@ -574,34 +573,26 @@ export default function Board() {
               onClick={() => switchView("board")}
               aria-label="Board view"
             >
-              <span>▦</span> Board
+              <Columns3 size={14} aria-hidden="true" /> Board
             </button>
             <button
               className={viewMode === "list" ? "active" : ""}
               onClick={() => switchView("list")}
               aria-label="List view"
             >
-              <span>☰</span> List
+              <List size={14} aria-hidden="true" /> List
             </button>
           </div>
 
-          {/* Invite Button with ClickSpark */}
-          <ClickSpark sparkColor="#7c6df0">
-            <button
-              className="invite-trigger"
-              onClick={() => {
-                setInviteOpen(true);
-              }}
-            >
-              <span>＋</span> Invite people
-            </button>
-          </ClickSpark>
+          <button className="invite-trigger" onClick={() => setInviteOpen(true)}>
+            <UserPlus size={15} aria-hidden="true" /> Invite people
+          </button>
         </div>
 
         {/* Toolbar: Search, Filters, Count */}
         <div className="board-toolbar">
           <label className="board-search">
-            <span>⌕</span>
+            <Search size={15} aria-hidden="true" />
             <input
               placeholder="Search tasks, descriptions, tags…"
               value={query}
@@ -646,7 +637,6 @@ export default function Board() {
 
         {!loading && tasks.length > 0 && filteredTasks.length === 0 && (
           <section className="empty-state">
-            <div className="empty-illustration">✓</div>
             <h3>No tasks match these filters.</h3>
             <p>Clear search or filters to see the rest of the board.</p>
             <button
@@ -742,7 +732,7 @@ export default function Board() {
                     </span>
                     {activeTask.due_date && (
                       <span className="due-badge">
-                        ◷{" "}
+                        <CalendarDays size={12} aria-hidden="true" />{" "}
                         {new Date(`${activeTask.due_date.slice(0, 10)}T00:00:00`).toLocaleDateString(
                           undefined,
                           { month: "short", day: "numeric" }
@@ -879,14 +869,13 @@ export default function Board() {
             >
               <div className="invite-modal-head">
                 <div>
-                  <span className="workspace-overline">GROW YOUR TEAM</span>
                   <h2>Invite people</h2>
                   <p>
-                    Bring your teammates into <b>{project?.name || "this project"}</b>.
+                    Add someone to <b>{project?.name || "this project"}</b>.
                   </p>
                 </div>
                 <button className="icon-button" onClick={closeInvite} aria-label="Close invite dialog">
-                  ×
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
               <label className="field-label">
@@ -904,7 +893,7 @@ export default function Board() {
               </p>
               {inviteUrl && (
                 <div className="invite-link-result">
-                  <span className="invite-success">✓ Invitation sent</span>
+                  <span className="invite-success"><Check size={15} aria-hidden="true" /> Invitation sent</span>
                   <p>
                     A secure invite link was emailed to <b>{email || "your teammate"}</b>.
                   </p>
@@ -926,7 +915,7 @@ export default function Board() {
                     : inviteUrl
                       ? "Send another invite"
                       : "Send invitation by email"}
-                  <span>↗</span>
+                  <Send size={14} aria-hidden="true" />
                 </button>
               </div>
             </motion.section>

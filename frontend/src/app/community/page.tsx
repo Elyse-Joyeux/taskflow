@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ChevronRight, Ellipsis, Heart, MessageCircle, MessagesSquare, Send, X } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { api, getToken } from "@/lib/api";
 import { getSocket } from "@/lib/socket";
@@ -264,33 +265,25 @@ export default function CommunityPage() {
   return (
     <AppShell>
       <div className="community-wrap">
-        <section className="community-hero">
+        <section className="page-head">
           <div>
-            <span className="workspace-overline">YOUR TEAM, IN THE LOOP</span>
             <h1>Community</h1>
-            <p>
-              Share a win, ask for help, and follow the work happening across
-              your projects.
-            </p>
+            <p>Updates and questions from the projects you are part of.</p>
           </div>
-          <div className="community-hero-mark">✳</div>
         </section>
         {error && (
           <div className="community-error" role="alert">
             <span>{error}</span>
-            <div><button onClick={() => { setError(""); setLoading(true); load().catch(e => setError(e.message)).finally(() => setLoading(false)); }}>Try again</button><button onClick={() => setError("")} aria-label="Dismiss">×</button></div>
+            <div><button onClick={() => { setError(""); setLoading(true); load().catch(e => setError(e.message)).finally(() => setLoading(false)); }}>Try again</button><button onClick={() => setError("")} aria-label="Dismiss"><X size={14} aria-hidden="true" /></button></div>
           </div>
         )}
         {loading ? (
-          <section className="community-loading" aria-live="polite"><span className="community-spinner"/><b>Gathering your community…</b><small>Loading project conversations and team updates.</small></section>
+          <section className="community-loading" aria-live="polite"><span className="community-spinner"/><b>Loading posts…</b></section>
         ) : !data.projects.length ? (
           <section className="community-empty">
-            <span>✳</span>
-            <h2>Your community starts with a project</h2>
-            <p>
-              Create a project or accept an invitation to start sharing updates
-              with your team.
-            </p>
+            <MessagesSquare size={28} aria-hidden="true" />
+            <h2>No projects yet</h2>
+            <p>Posts belong to a project. Create one, or ask a teammate to add you to theirs.</p>
             <button className="p" onClick={() => router.push("/projects")}>
               Explore projects
             </button>
@@ -350,15 +343,14 @@ export default function CommunityPage() {
                     </select>
                     <span>{draft.length}/4000</span>
                     <button className="p" disabled={busy || !draft.trim()}>
-                      {busy ? "Posting…" : "Post update"} <span>↗</span>
+                      {busy ? "Posting…" : "Post update"} <Send size={14} aria-hidden="true" />
                     </button>
                   </div>
                 </form>
                 {posts.length === 0 ? (
                   <div className="community-no-posts">
-                    <span>◌</span>
-                    <b>It’s quiet here so far.</b>
-                    <small>Start a conversation and bring your team in.</small>
+                    <b>No posts yet</b>
+                    <small>Post an update or ask the team a question.</small>
                   </div>
                 ) : (
                   posts.map((post) => (
@@ -386,7 +378,7 @@ export default function CommunityPage() {
                             title="Delete post"
                             aria-label="Delete post"
                           >
-                            •••
+                            <Ellipsis size={16} aria-hidden="true" />
                           </button>
                         )}
                       </div>
@@ -400,11 +392,11 @@ export default function CommunityPage() {
                           }
                           onClick={() => toggleReaction(post)}
                         >
-                          <span>♡</span> Appreciate{" "}
+                          <Heart size={15} aria-hidden="true" /> Like{" "}
                           <b>{post.reaction_count || ""}</b>
                         </button>
                         <button onClick={() => showReplies(post)}>
-                          ◯ Reply <b>{post.reply_count || ""}</b>
+                          <MessageCircle size={15} aria-hidden="true" /> Reply <b>{post.reply_count || ""}</b>
                         </button>
                       </div>
                       {openReplies[post.id] && (
@@ -440,7 +432,7 @@ export default function CommunityPage() {
                               aria-label="Send reply"
                               disabled={!(replyDrafts[post.id] ?? "").trim()}
                             >
-                              ↑
+                              <Send size={14} aria-hidden="true" />
                             </button>
                           </form>
                         </div>
@@ -501,7 +493,7 @@ export default function CommunityPage() {
                       <span className="project-dot purple" />
                       <b>{project.name}</b>
                       <small>{project.role}</small>
-                      <span>→</span>
+                      <ChevronRight size={15} aria-hidden="true" />
                     </button>
                   ))}
                 </section>
