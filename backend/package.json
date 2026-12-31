@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "demo:seed": "tsx src/seed-demo.ts",
+    "email:test": "tsx src/send-test-email.ts",
     "build": "tsc -p tsconfig.json",
     "prestart": "npm run build",
     "start": "node dist/index.js",

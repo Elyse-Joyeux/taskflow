@@ -42,6 +42,14 @@
 
 /* Team */
 .team-stats .stat-tile { min-height: 100px; cursor: default; }
+.team-table-wrap { container-type: inline-size; }
+.team-table .person-role { display: none; margin-top: 4px; width: fit-content; }
+@container (max-width: 860px) { .team-table .col-done { display: none; } }
+@container (max-width: 720px) { .team-table .col-overdue { display: none; } }
+@container (max-width: 600px) {
+  .team-table .col-role { display: none; }
+  .team-table .person-role { display: inline-flex; }
+}
 .row-highlight td { background: var(--brand-50) !important; }
 .you-tag {
   margin-left: 8px; padding: 1px 7px; border-radius: 999px;
@@ -85,6 +93,19 @@
 .dialog-divider::before, .dialog-divider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
 .dialog-fine { margin: -6px 0 0; color: var(--muted); font-size: 12.5px; }
 .dialog .field > label { color: var(--ink-2); font-size: 14px; font-weight: 600; }
+
+/* Terms and age prompt */
+.terms-gate { z-index: 120; }
+.terms-gate-body { display: grid; gap: 14px; color: var(--ink-2); font-size: 14.5px; line-height: 1.6; }
+.terms-gate-body p { margin: 0; }
+.terms-gate-body a:not(.button) { color: var(--brand); font-weight: 600; }
+.terms-gate-check { align-items: flex-start; line-height: 1.45; }
+.terms-gate-check input { flex: none; margin-top: 2px; }
+.terms-gate-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+@media (max-width: 480px) { .terms-gate-actions .button { flex: 1; } }
+.terms-gate-fine { color: var(--muted); font-size: 13.5px; }
+.link-button { padding: 0; border: 0; background: none; color: var(--brand); font: inherit; font-weight: 600; cursor: pointer; }
+.link-button:hover { text-decoration: underline; }
 
 /* Segmented control */
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--surface-3); }
@@ -134,6 +155,9 @@
 }
 .help-contact .panel-title { margin-bottom: 8px; }
 .help-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.help-policies { margin: 14px 0 0; color: var(--subtle); font-size: 13px; }
+.help-policies a { color: var(--muted); }
+.help-policies a:hover { color: var(--brand); }
 
 @media (max-width: 1100px) {
   .settings-grid, .report-grid { grid-template-columns: minmax(0, 1fr); }
@@ -200,3 +224,23 @@
 .trend-bar-wrap { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; }
 .trend-bar { width: 100%; max-width: 28px; border-radius: 4px 4px 0 0; background: var(--brand); }
 .trend-label { color: var(--muted); font-size: 11px; }
+
+/* Settings: data and account */
+.data-panel { margin-top: 16px; }
+.data-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap;
+  padding: 16px 0; border-top: 1px solid var(--line);
+}
+.panel-head + .data-row { border-top: 0; padding-top: 4px; }
+.data-row > div { flex: 1 1 320px; min-width: 0; }
+.data-row b { display: block; font: 600 15px var(--font-head); color: var(--ink); }
+.data-row p { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.55; max-width: 70ch; }
+.data-row .button { flex: none; }
+.data-row-danger b { color: var(--danger); }
+.button-danger-outline { background: var(--surface); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.button-danger-outline:hover { background: var(--danger-bg); }
+.delete-account {
+  display: grid; gap: 14px; max-width: 520px;
+  padding: 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line)); background: var(--danger-bg);
+}
+.delete-account .auth-error a { color: inherit; font-weight: 600; text-decoration: underline; }

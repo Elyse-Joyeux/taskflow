@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, CalendarDays, FolderKanban, Keyboard, LifeBuoy, MessagesSquare, ShieldCheck, Users, Zap, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Flag, FolderKanban, Keyboard, LifeBuoy, MessagesSquare, ShieldCheck, Users, Zap, type LucideIcon } from "lucide-react";
 import AppShell from "@/components/AppShell";
 
 const GUIDES: { icon: LucideIcon; title: string; text: string; href: string; cta: string }[] = [
@@ -98,11 +98,13 @@ export default function HelpPage() {
 
             <section className="panel help-contact">
               <h2 className="panel-title">Still need help?</h2>
-              <p className="muted-copy">Ask your workspace in Community. Owners and admins can also manage members and roles from Team Members.</p>
+              <p className="muted-copy">Ask your workspace in Community. Owners and admins can also manage members and roles from Team Members. For abuse, security problems or privacy requests, report a concern to the TaskFlow team.</p>
               <div className="help-actions">
                 <Link href="/community" className="button button-primary button-sm"><MessagesSquare size={15} aria-hidden="true" /> Ask the community</Link>
                 <Link href="/team" className="button button-secondary button-sm"><Users size={15} aria-hidden="true" /> Find an admin</Link>
+                <Link href="/concerns" className="button button-secondary button-sm"><Flag size={15} aria-hidden="true" /> Report a concern</Link>
               </div>
+              <p className="help-policies"><Link href="/terms">Terms of Service</Link> · <Link href="/privacy">Privacy Policy</Link></p>
             </section>
           </div>
         </div>

@@ -12,6 +12,7 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
   const aliceEmail = `alice-${stamp}@taskflow.test`;
   const bobEmail = `bob-${stamp}@taskflow.test`;
   const password = "password12";
+  const adult = "1990-04-12";
   let aliceToken = "";
   let bobToken = "";
   let bobId = "";
@@ -34,6 +35,7 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
       [`%${stamp}@taskflow.test`],
     );
     const ids = createdUsers.rows.map((user) => user.id);
+    await pool.query("DELETE FROM concerns WHERE email LIKE $1", [`%${stamp}@taskflow.test`]);
     if (ids.length) {
       await pool.query("DELETE FROM workspaces WHERE owner_id=ANY($1::uuid[])", [ids]);
       await pool.query("DELETE FROM users WHERE id=ANY($1::uuid[])", [ids]);
@@ -42,11 +44,13 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
 
   it("registers users into isolated personal workspaces", async () => {
     const alice = await request(app).post("/api/register").send({
+      birth_date: adult,
       email: aliceEmail,
       password,
       name: "Alice",
     });
     const bob = await request(app).post("/api/register").send({
+      birth_date: adult,
       email: bobEmail,
       password,
       name: "Bob",
@@ -243,6 +247,7 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
 
     // Bob joined this workspace when he was added to a project, so use a brand-new user.
     const carol = await request(app).post("/api/register").send({
+      birth_date: adult,
       email: `carol-${stamp}@taskflow.test`,
       password,
       name: "Carol",
@@ -256,6 +261,7 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
 
   it("rejects weak passwords at sign-up", async () => {
     const weak = await request(app).post("/api/register").send({
+      birth_date: adult,
       email: `weak-${stamp}@taskflow.test`,
       password: "onlyletters",
       name: "Weak",
@@ -290,5 +296,142 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
     const locked = await request(app).post("/api/login").send({ email: bobEmail, password });
     expect(locked.status).toBe(429);
     expect(locked.body.error).toMatch(/Too many failed sign-in attempts/);
+  });
+
+  it("records the terms version when someone signs up", async () => {
+    const row = await pool.query("SELECT terms_version, terms_accepted_at FROM users WHERE email=$1", [aliceEmail]);
+    expect(row.rows[0].terms_version).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(row.rows[0].terms_accepted_at).toBeTruthy();
+  });
+
+  it("accepts concern reports with or without a session", async () => {
+    const report = {
+      category: "abuse",
+      email: `reporter-${stamp}@taskflow.test`,
+      subject: "Spam comments on a shared project",
+      details: "Someone keeps posting links to an unrelated site in our task comments.",
+      link: "https://example.com/projects/1",
+    };
+    const anonymous = await request(app).post("/api/concerns").send(report);
+    expect(anonymous.status).toBe(201);
+    expect(anonymous.body.reference).toMatch(/^TF-[0-9A-F]{8}$/);
+
+    const signedIn = await request(app)
+      .post("/api/concerns")
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({ ...report, category: "privacy", email: aliceEmail, link: "" });
+    expect(signedIn.status).toBe(201);
+    const saved = await pool.query("SELECT user_id, category, link FROM concerns WHERE reference=$1", [signedIn.body.reference]);
+    expect(saved.rows[0].user_id).toBeTruthy();
+    expect(saved.rows[0].category).toBe("privacy");
+    expect(saved.rows[0].link).toBeNull();
+
+    const tooShort = await request(app).post("/api/concerns").send({ ...report, details: "Too short" });
+    expect(tooShort.status).toBe(400);
+    const badCategory = await request(app).post("/api/concerns").send({ ...report, category: "billing" });
+    expect(badCategory.status).toBe(400);
+    const badLink = await request(app).post("/api/concerns").send({ ...report, link: "javascript:alert(1)" });
+    expect(badLink.status).toBe(400);
+  });
+
+  it("checks age at sign-up without keeping the date of birth", async () => {
+    const young = new Date();
+    young.setUTCFullYear(young.getUTCFullYear() - 12);
+    const child = await request(app).post("/api/register").send({
+      birth_date: young.toISOString().slice(0, 10),
+      email: `child-${stamp}@taskflow.test`,
+      password,
+      name: "Child",
+    });
+    expect(child.status).toBe(403);
+    expect(child.body.code).toBe("under_age");
+    const missing = await request(app).post("/api/register").send({
+      email: `nodate-${stamp}@taskflow.test`,
+      password,
+      name: "No date",
+    });
+    expect(missing.status).toBe(400);
+    const created = await pool.query("SELECT count(*)::int AS n FROM users WHERE email IN ($1,$2)", [
+      `child-${stamp}@taskflow.test`,
+      `nodate-${stamp}@taskflow.test`,
+    ]);
+    expect(created.rows[0].n).toBe(0);
+
+    const row = await pool.query("SELECT age_confirmed_at FROM users WHERE email=$1", [aliceEmail]);
+    expect(row.rows[0].age_confirmed_at).toBeTruthy();
+    const columns = await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='users'");
+    expect(columns.rows.map((c: { column_name: string }) => c.column_name).some((name: string) => /birth/.test(name))).toBe(false);
+  });
+
+  it("asks existing accounts to accept new terms and confirm their age", async () => {
+    await pool.query("UPDATE users SET terms_version='2000-01-01', age_confirmed_at=NULL WHERE email=$1", [aliceEmail]);
+    const before = await request(app).get("/api/me").set("Authorization", `Bearer ${aliceToken}`);
+    expect(before.body.needs_terms).toBe(true);
+    expect(before.body.needs_age).toBe(true);
+
+    const accept = (body: object) =>
+      request(app).post("/api/me/accept-terms").set("Authorization", `Bearer ${aliceToken}`).send(body);
+    expect((await accept({ birth_date: adult })).status).toBe(400);
+    expect((await accept({ accept: true })).status).toBe(400);
+    const young = await accept({ accept: true, birth_date: `${new Date().getUTCFullYear() - 10}-01-01` });
+    expect(young.status).toBe(403);
+    expect(young.body.code).toBe("under_age");
+    expect((await accept({ accept: true, birth_date: adult })).status).toBe(200);
+
+    const after = await request(app).get("/api/me").set("Authorization", `Bearer ${aliceToken}`);
+    expect(after.body.needs_terms).toBe(false);
+    expect(after.body.needs_age).toBe(false);
+  });
+
+  it("exports the signed-in person's data as a file", async () => {
+    const file = await request(app).get("/api/me/export").set("Authorization", `Bearer ${aliceToken}`);
+    expect(file.status).toBe(200);
+    expect(file.headers["content-disposition"]).toMatch(/attachment; filename="taskflow-data-\d{4}-\d{2}-\d{2}\.json"/);
+    expect(file.body.account.email).toBe(aliceEmail);
+    expect(Array.isArray(file.body.tasks)).toBe(true);
+    expect(file.body.workspaces.length).toBeGreaterThanOrEqual(1);
+    expect(file.text).not.toContain("password_hash");
+  });
+
+  it("hands a workspace over and deletes accounts without orphaning shared work", async () => {
+    const join = async (name: string) => {
+      const res = await request(app).post("/api/register").send({
+        birth_date: adult,
+        email: `${name.toLowerCase()}-${stamp}@taskflow.test`,
+        password,
+        name,
+      });
+      expect(res.status).toBe(201);
+      return { token: res.body.token as string, id: res.body.user.id as string, workspace: res.body.workspace.id as string };
+    };
+    const dave = await join("Dave");
+    const erin = await join("Erin");
+    const asDave = (r: request.Test) => r.set("Authorization", `Bearer ${dave.token}`);
+    const asErin = (r: request.Test) => r.set("Authorization", `Bearer ${erin.token}`);
+
+    expect((await asDave(request(app).post(`/api/workspaces/${dave.workspace}/members`)).send({ email: `erin-${stamp}@taskflow.test`, role: "member" })).status).toBe(201);
+    const daveProject = await asDave(request(app).post("/api/projects").set("X-Workspace-Id", dave.workspace)).send({ name: "Only Dave", workspace_id: dave.workspace });
+    expect(daveProject.status).toBe(201);
+
+    expect((await asErin(request(app).post(`/api/workspaces/${dave.workspace}/transfer`)).send({ user_id: erin.id })).status).toBe(403);
+    expect((await asDave(request(app).post(`/api/workspaces/${dave.workspace}/transfer`)).send({ user_id: bobId })).status).toBe(400);
+    expect((await asDave(request(app).post(`/api/workspaces/${dave.workspace}/transfer`)).send({ user_id: erin.id })).status).toBe(200);
+    const roles = await pool.query("SELECT user_id, role FROM workspace_members WHERE workspace_id=$1", [dave.workspace]);
+    const roleOf = (id: string) => roles.rows.find((r: { user_id: string }) => r.user_id === id)?.role;
+    expect(roleOf(erin.id)).toBe("owner");
+    expect(roleOf(dave.id)).toBe("admin");
+
+    expect((await asErin(request(app).delete("/api/me")).send({ password: "wrong-password1" })).status).toBe(400);
+    const blocked = await asErin(request(app).delete("/api/me")).send({ password });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.workspaces.map((w: { id: string }) => w.id)).toContain(dave.workspace);
+
+    expect((await asDave(request(app).delete("/api/me")).send({ password })).status).toBe(200);
+    expect((await request(app).post("/api/login").send({ email: `dave-${stamp}@taskflow.test`, password })).status).toBe(401);
+    expect((await pool.query("SELECT 1 FROM projects WHERE id=$1", [daveProject.body.id])).rowCount).toBe(0);
+    expect((await pool.query("SELECT 1 FROM workspaces WHERE id=$1", [dave.workspace])).rowCount).toBe(1);
+
+    expect((await asErin(request(app).delete("/api/me")).send({ password })).status).toBe(200);
+    expect((await pool.query("SELECT 1 FROM workspaces WHERE owner_id=$1", [erin.id])).rowCount).toBe(0);
   });
 });

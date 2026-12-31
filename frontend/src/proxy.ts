@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { PUBLIC_PATHS as PUBLIC_LIST } from "@/lib/routes";
 
 // Routes that don't require authentication
-const PUBLIC_PATHS = new Set(["/", "/login", "/signup", "/forgot-password", "/reset-password"]);
+const PUBLIC_PATHS = new Set(PUBLIC_LIST);
 // Signed-in visitors skip these and land in the app instead
 const GUEST_ONLY_PATHS = new Set(["/login", "/signup"]);
 

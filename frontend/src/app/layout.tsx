@@ -4,6 +4,7 @@ import "@/styles/dashboard.css";
 import "@/styles/pages.css";
 import "@/styles/landing.css";
 import "@/styles/auth.css";
+import "@/styles/legal.css";
 import type { ReactNode } from "react";
 import type { Metadata, Viewport } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";

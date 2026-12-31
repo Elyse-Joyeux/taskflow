@@ -3,6 +3,7 @@ import path from "path";
 import bcrypt from "bcryptjs";
 import { Pool } from "pg";
 import { applyMigrations } from "./migrate.js";
+import { TERMS_VERSION } from "./policy.js";
 import { canTransition, type TaskStatus } from "./workflow.js";
 
 // Deliberately separate from .env: demo seeding must never inherit the app's
@@ -37,10 +38,12 @@ const dateAt = (offset: number) => {
 async function getUser(email: string, name: string, title: string) {
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
   const result = await pool.query<{ id: string }>(
-    `INSERT INTO users(email, display_name, password_hash, job_title) VALUES($1,$2,$3,$4)
-     ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name, password_hash=EXCLUDED.password_hash, job_title=EXCLUDED.job_title
+    `INSERT INTO users(email, display_name, password_hash, job_title, terms_version, terms_accepted_at, age_confirmed_at)
+     VALUES($1,$2,$3,$4,$5,now(),now())
+     ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name, password_hash=EXCLUDED.password_hash, job_title=EXCLUDED.job_title,
+       terms_version=EXCLUDED.terms_version, terms_accepted_at=now(), age_confirmed_at=COALESCE(users.age_confirmed_at, now())
      RETURNING id`,
-    [email, name, passwordHash, title],
+    [email, name, passwordHash, title, TERMS_VERSION],
   );
   return result.rows[0].id;
 }
@@ -62,7 +65,7 @@ async function getWorkspace(ownerId: string) {
   return id;
 }
 
-async function getProject(workspaceId: string, ownerId: string, name: string, description: string) {
+async function getProject(workspaceId: string, ownerId: string, name: string, description: string, dueIn: number) {
   const existing = await pool.query<{ id: string }>(
     "SELECT id FROM projects WHERE workspace_id=$1 AND name=$2 ORDER BY created_at LIMIT 1",
     [workspaceId, name],
@@ -70,8 +73,9 @@ async function getProject(workspaceId: string, ownerId: string, name: string, de
   const projectId = existing.rows[0]?.id ?? (await pool.query<{ id: string }>(
     `INSERT INTO projects(workspace_id, owner_id, name, description, starts_on, due_date)
      VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
-    [workspaceId, ownerId, name, description, dateAt(-7), dateAt(30)],
+    [workspaceId, ownerId, name, description, dateAt(-7), dateAt(dueIn)],
   )).rows[0].id;
+  await pool.query("UPDATE projects SET description=$2, due_date=$3 WHERE id=$1", [projectId, description, dateAt(dueIn)]);
   const members = Object.values(people).filter((id) => id !== ownerId).map((id) => [id, "member"] as const);
   for (const [userId, role] of [[ownerId, "owner"] as const, ...members]) {
     await pool.query(
@@ -137,10 +141,6 @@ async function getTask(projectId: string, ownerId: string, assigneeId: string, i
     await pool.query("UPDATE tasks SET status=$2,updated_at=now() WHERE id=$1", [taskId, next]);
     current = next;
   }
-  // Give finished tasks a few days of history so cycle time on the dashboard isn't zero.
-  if (item.status === "done") {
-    await pool.query("UPDATE tasks SET created_at=now() - make_interval(days => $2) WHERE id=$1", [taskId, item.hours + 1]);
-  }
   return taskId;
 }
 
@@ -160,13 +160,25 @@ async function addComment(taskId: string, userId: string, body: string) {
   );
 }
 
-async function addActivity(projectId: string, taskId: string, actorId: string, action: string, details: object) {
+// A moment in the past week, at a given hour of that day, never later than now.
+// Its three parameters start at placeholder $first.
+const atSql = (first: number) =>
+  `LEAST(date_trunc('day', now()) - make_interval(days => $${first}) + make_interval(hours => $${first + 1}, mins => $${first + 2}), now() - interval '10 minutes')`;
+type Moment = { daysAgo: number; hour: number; minute?: number };
+const momentParams = (at: Moment) => [at.daysAgo, at.hour, at.minute ?? 0];
+
+// Inserts the event, or moves an existing copy to the given time so reseeding stays idempotent.
+async function addActivity(projectId: string, taskId: string, actorId: string, action: string, details: object, at: Moment) {
   const json = JSON.stringify(details);
   await pool.query(
-    `INSERT INTO activity_events(project_id,task_id,actor_id,action,details)
-     SELECT $1,$2,$3,$4,$5::jsonb WHERE NOT EXISTS(
-       SELECT 1 FROM activity_events WHERE project_id=$1 AND task_id=$2 AND actor_id=$3 AND action=$4 AND details=$5::jsonb)`,
-    [projectId, taskId, actorId, action, json],
+    `WITH at AS (SELECT ${atSql(1)} AS t),
+     moved AS (
+       UPDATE activity_events SET created_at=(SELECT t FROM at)
+       WHERE project_id=$4 AND task_id=$5 AND actor_id=$6 AND action=$7 AND details=$8::jsonb
+       RETURNING id)
+     INSERT INTO activity_events(project_id,task_id,actor_id,action,details,created_at)
+     SELECT $4,$5,$6,$7,$8::jsonb,(SELECT t FROM at) WHERE NOT EXISTS (SELECT 1 FROM moved)`,
+    [...momentParams(at), projectId, taskId, actorId, action, json],
   );
 }
 
@@ -180,14 +192,31 @@ async function addNotification(userId: string, projectId: string, taskId: string
 }
 
 async function seedProject(workspaceId: string, ownerId: string, project: {
-  name: string; description: string; tasks: Parameters<typeof getTask>[3][];
+  slot: number; name: string; description: string; dueIn: number; tasks: Parameters<typeof getTask>[3][];
 }) {
-  const projectId = await getProject(workspaceId, ownerId, project.name, project.description);
+  const projectId = await getProject(workspaceId, ownerId, project.name, project.description, project.dueIn);
+  const p = project.slot;
   const createdTasks: { id: string; title: string }[] = [];
   for (const [index, task] of project.tasks.entries()) {
     const assigneeId = people[task.who];
     const taskId = await getTask(projectId, ownerId, assigneeId, task);
     createdTasks.push({ id: taskId, title: task.title });
+
+    // Spread the history over the last week at working hours, so the activity
+    // heatmap and "created" dates look like a team that has been busy. Finished
+    // tasks start a few days back so cycle time on the dashboard isn't zero.
+    const created: Moment = {
+      daysAgo: task.status === "done" ? Math.min(6, task.hours + 1) : 6 - ((index + p) % 3),
+      hour: 9 + ((index + 2 * p) % 3),
+      minute: (index * 17 + p * 7) % 60,
+    };
+    const moved: Moment = {
+      daysAgo: Math.min(created.daysAgo - 1, (index + 2 * p) % 4),
+      hour: 10 + ((index * 3 + p * 5) % 9),
+      minute: (index * 23 + p * 11) % 60,
+    };
+    await pool.query(`UPDATE tasks SET created_at=${atSql(2)} WHERE id=$1`, [taskId, ...momentParams(created)]);
+    await addActivity(projectId, taskId, ownerId, "task.created", { title: task.title }, created);
     if (index === 0) {
       await addChecklist(taskId, "Confirm the scope with the team", true);
       await addChecklist(taskId, "Add notes and examples", true);
@@ -195,7 +224,15 @@ async function seedProject(workspaceId: string, ownerId: string, project: {
       await addComment(taskId, teammateId, "I added the latest research notes. The main themes are ready for review.");
     }
     if (index === 1) await addComment(taskId, ownerId, "Alex, could you share feedback before the next team check-in?");
-    await addActivity(projectId, taskId, assigneeId, "task.status_changed", { title: task.title, changes: { status: task.status } });
+    if (index === 0) await addActivity(projectId, taskId, teammateId, "task.commented", { title: task.title }, { daysAgo: 2, hour: 14 + p, minute: 20 });
+    if (index === 1) await addActivity(projectId, taskId, ownerId, "task.commented", { title: task.title }, { daysAgo: 1, hour: 11 + p, minute: 5 });
+    if (task.status !== "backlog" && task.status !== "todo") {
+      await addActivity(projectId, taskId, assigneeId, "task.status_changed", { title: task.title, changes: { status: task.status } }, moved);
+    }
+    // Mark finished tasks done at the time of their status change, for an honest cycle time.
+    if (task.status === "done") {
+      await pool.query(`UPDATE tasks SET updated_at=${atSql(2)} WHERE id=$1`, [taskId, ...momentParams(moved)]);
+    }
   }
 
   const postBody = `A quick update from the ${project.name} team: we've added clear owners and review points, and the latest work is ready for everyone to follow along.`;
@@ -234,6 +271,8 @@ async function main() {
 
     const projects = await Promise.all([
       seedProject(workspaceId, ownerId, {
+        slot: 0,
+        dueIn: 24,
         name: "Website Refresh",
         description: "A collaborative redesign focused on a clearer customer journey and accessible, responsive pages.",
         tasks: [
@@ -245,6 +284,8 @@ async function main() {
         ],
       }),
       seedProject(workspaceId, ownerId, {
+        slot: 1,
+        dueIn: 11,
         name: "Product Launch",
         description: "Prepare a coordinated beta launch with a dependable onboarding and support experience.",
         tasks: [
@@ -255,6 +296,8 @@ async function main() {
         ],
       }),
       seedProject(workspaceId, ownerId, {
+        slot: 2,
+        dueIn: 38,
         name: "API Hardening",
         description: "Rate limits, better error messages and a cleanup of slow queries before the beta opens up.",
         tasks: [

@@ -1,3 +1,5 @@
+import { PUBLIC_PATHS as PUBLIC_ROUTES } from "./routes";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
 export type SessionUser = { id: string; name: string; email?: string; job_title?: string };
@@ -7,8 +9,6 @@ export type AuthResult = {
   user: SessionUser;
   workspace?: { id: string; name: string };
 };
-
-const PUBLIC_ROUTES = ["/", "/login", "/signup", "/forgot-password", "/reset-password"];
 
 export function getToken() {
   return typeof window === "undefined" ? null : localStorage.getItem("t");
@@ -95,13 +95,28 @@ export async function api<T = unknown>(
   if (!response.ok) {
     // A rejected token means the session expired or was revoked elsewhere.
     if (response.status === 401 && token && typeof window !== "undefined") handleExpiredSession();
+    const body = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
     const message =
-      data && typeof data === "object" && "error" in data
-        ? String(data.error)
+      "error" in body
+        ? String(body.error)
         : `Request failed (${response.status}${response.statusText ? ` ${response.statusText}` : ""})`;
-    throw new Error(message);
+    throw new ApiError(message, response.status, typeof body.code === "string" ? body.code : undefined, body);
   }
   return data as T;
+}
+
+// Thrown by api() for any non-2xx response. `code` is set when the server
+// names the reason (for example "under_age").
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+    readonly body: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
 }
 
 export async function downloadFile(path: string, filename: string) {

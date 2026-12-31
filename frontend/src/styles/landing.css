@@ -15,7 +15,7 @@
 .lp-links a { padding: 8px 12px; border-radius: 8px; color: var(--ink-2); font-size: 14.5px; font-weight: 500; }
 .lp-links a:hover { color: var(--ink); background: var(--surface-2); }
 .lp-links-login { display: none; }
-.lp-nav-actions { display: flex; align-items: center; gap: 10px; }
+.lp-nav-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .lp-login { padding: 8px 12px; color: var(--ink); font-size: 14.5px; font-weight: 600; }
 .lp-login:hover { color: var(--brand); }
 .lp-burger { display: none; }
@@ -165,12 +165,15 @@
 .lp-final .lp-cta { margin-top: 0; }
 
 .lp-footer { border-top: 1px solid var(--line); }
-.lp-footer-inner { display: flex; align-items: center; gap: 28px; padding: 28px 0; flex-wrap: wrap; }
+.lp-footer-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); gap: 32px; padding: 44px 0 32px; }
 .lp-footer .logo { font-size: 17px; }
-.lp-footer nav { display: flex; gap: 20px; flex-wrap: wrap; margin-right: auto; }
-.lp-footer nav a { color: var(--muted); font-size: 14px; }
-.lp-footer nav a:hover { color: var(--ink); }
-.lp-footer-copy { color: var(--subtle); font-size: 13.5px; }
+.lp-footer-brand p { margin: 12px 0 0; max-width: 300px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.lp-footer-col { display: grid; align-content: start; gap: 10px; }
+.lp-footer-col h2 { margin: 0 0 4px; color: var(--ink); font-size: 13.5px; font-weight: 700; }
+.lp-footer-col a { color: var(--muted); font-size: 14px; }
+.lp-footer-col a:hover, .lp-footer-bottom a:hover { color: var(--ink); }
+.lp-footer-bottom { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 18px 0 28px; border-top: 1px solid var(--line); color: var(--subtle); font-size: 13.5px; }
+.lp-footer-bottom a { color: var(--subtle); }
 
 @media (max-width: 1024px) {
   .lp-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -180,6 +183,8 @@
   .pv-side { display: none; }
 }
 @media (max-width: 860px) {
+  .lp-footer-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lp-footer-brand { grid-column: 1 / -1; }
   .lp-links {
     position: absolute; top: 64px; left: 0; right: 0;
     display: none; flex-direction: column; align-items: stretch; gap: 2px;
@@ -201,6 +206,7 @@
 }
 @media (max-width: 600px) {
   .lp-container { width: calc(100% - 32px); }
+  .lp-footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; }
   .lp-hero { padding-top: 44px; }
   .lp-feature-grid { grid-template-columns: 1fr; }
   .lp-cta .button { width: 100%; }

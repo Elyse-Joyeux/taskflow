@@ -65,6 +65,20 @@
 .auth-link:hover { text-decoration: underline; }
 .auth-link-center { justify-self: center; }
 .auth-fine { margin: -4px 0 0; color: var(--muted); font-size: 13px; text-align: center; line-height: 1.5; }
+.auth-fine a { color: var(--ink-2); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.auth-fine a:hover { color: var(--brand); }
+
+/* Date of birth */
+.dob-field { margin: 0; padding: 0; border: 0; min-width: 0; }
+.dob-field legend { margin-bottom: 7px; padding: 0; color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.dob-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.15fr); gap: 8px; }
+.dob-row .input { padding-left: 12px; padding-right: 28px; }
+.dob-field .field-hint { margin-top: 7px; }
+.auth-blocked { display: grid; gap: 14px; color: var(--ink-2); font-size: 15px; line-height: 1.6; }
+.auth-blocked p { margin: 0; }
+.auth-blocked a:not(.button) { color: var(--brand); font-weight: 600; }
+.auth-blocked .button { margin-top: 6px; }
+
 .auth-notice {
   display: flex; gap: 9px; align-items: flex-start;
   margin: 0 0 18px; padding: 12px 14px;

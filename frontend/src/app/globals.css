@@ -793,6 +793,7 @@ select.input { padding-right: 34px; }
   background: transparent !important;
 }
 .task-description { resize: vertical; line-height: 1.6; min-height: 90px; }
+.task-modal-body { display: grid; gap: 16px; align-content: start; }
 .task-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .task-section-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
 .task-section-heading h3 { font: 700 15px var(--font-head); margin: 0; color: var(--ink); }
@@ -920,8 +921,7 @@ select.input { padding-right: 34px; }
 .community-post-head { display: flex; align-items: center; gap: 11px; }
 .community-post-author b { font: 700 13px var(--font-head); color: var(--ink); }
 .community-post-author small strong { color: var(--violet); }
-.community-delete { margin-left: auto; width: 34px; height: 30px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); letter-spacing: 2px; }
-.community-delete:hover { background: var(--red-bg); color: var(--red); }
+.community-post-menu { margin-left: auto; }
 .community-post-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 16px 1px 14px; color: var(--ink-2); font-size: 14px; line-height: 1.75; }
 .community-post-actions { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .community-post-actions button { display: flex; align-items: center; gap: 7px; border: 0; border-radius: var(--r-sm); padding: 7px 10px; background: transparent; color: var(--muted); font: 600 11px var(--font-body); }
