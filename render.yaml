@@ -1,0 +1,41 @@
+# Render Blueprint for the Braidwork API (backend/).
+# In Render: New > Blueprint, pick this repository, then fill in the values it asks for.
+# The frontend is deployed separately on Vercel (Root Directory: frontend).
+services:
+  - type: web
+    name: braidwork-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node dist/index.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Neon: the direct (not pooled) connection string, ending in ?sslmode=verify-full
+      - key: DATABASE_URL
+        sync: false
+      # Render creates a long random value. Changing it later signs everyone out.
+      - key: JWT_SECRET
+        generateValue: true
+      # The Vercel address, e.g. https://braidwork.vercel.app (comma-separate several)
+      - key: FRONTEND_URL
+        sync: false
+      # The main public address, used in email links
+      - key: APP_URL
+        sync: false
+      # Email is optional. Leave SMTP_PASS empty to keep it off.
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false

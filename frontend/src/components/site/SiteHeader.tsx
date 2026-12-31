@@ -46,7 +46,7 @@ export default function SiteHeader({ onHome = false }: { onHome?: boolean }) {
           </button>
           {signedIn ? (
             <Link href="/dashboard" className="button button-primary button-sm">
-              Open TaskFlow <ArrowRight size={15} aria-hidden="true" />
+              Open Braidwork <ArrowRight size={15} aria-hidden="true" />
             </Link>
           ) : (
             <>

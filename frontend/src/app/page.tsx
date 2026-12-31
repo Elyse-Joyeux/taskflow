@@ -156,9 +156,9 @@ function ProductPreview() {
     [1, 2, 4, 4, 3, 1, 0], [0, 1, 2, 2, 0, 0, 0],
   ];
   return (
-    <div className="lp-preview" aria-label="Preview of the TaskFlow dashboard" role="img">
+    <div className="lp-preview" aria-label="Preview of the Braidwork dashboard" role="img">
       <div className="pv-side">
-        <div className="pv-logo"><LogoMark size={18} /> TaskFlow</div>
+        <div className="pv-logo"><LogoMark size={18} /> Braidwork</div>
         {[
           { icon: LayoutGrid, label: "Dashboard", active: true },
           { icon: ListChecks, label: "Tasks" },

@@ -13,9 +13,9 @@ export function LogoMark({ size = 30 }: { size?: number }) {
 
 export default function Logo({ href = "/", size = 30, className = "" }: { href?: string; size?: number; className?: string }) {
   return (
-    <Link href={href} className={`logo ${className}`.trim()} aria-label="TaskFlow home">
+    <Link href={href} className={`logo ${className}`.trim()} aria-label="Braidwork home">
       <LogoMark size={size} />
-      <span className="logo-word">TaskFlow</span>
+      <span className="logo-word">Braidwork</span>
     </Link>
   );
 }

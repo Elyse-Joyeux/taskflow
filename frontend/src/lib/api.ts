@@ -40,7 +40,7 @@ export function saveSession(result: AuthResult) {
   if (result.user.email) localStorage.setItem("email", result.user.email);
   const maxAge = result.expires_in ?? 12 * 60 * 60;
   const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `tf_session=1; path=/; max-age=${maxAge}; SameSite=Lax${secure}`;
+  document.cookie = `bw_session=1; path=/; max-age=${maxAge}; SameSite=Lax${secure}`;
   if (result.workspace?.id) setWorkspaceId(result.workspace.id);
 }
 
@@ -55,7 +55,7 @@ export function clearSession() {
   if (typeof window === "undefined") return;
   for (const key of ["t", "name", "uid", "wid", "email"]) localStorage.removeItem(key);
   // Clear the session cookie used by the route proxy
-  document.cookie = "tf_session=; path=/; max-age=0; SameSite=Lax";
+  document.cookie = "bw_session=; path=/; max-age=0; SameSite=Lax";
 }
 
 // Only allow same-site relative paths, so ?next= can't send someone to another site.
@@ -88,7 +88,7 @@ export async function api<T = unknown>(
     response = await fetch(`${API_URL}${path}`, { ...options, headers });
   } catch {
     throw new Error(
-      `Can’t reach TaskFlow’s API at ${API_URL}. Make sure the backend is running and try again.`,
+      `Can’t reach Braidwork’s API at ${API_URL}. Make sure the backend is running and try again.`,
     );
   }
   const data: unknown = await response.json().catch(() => null);

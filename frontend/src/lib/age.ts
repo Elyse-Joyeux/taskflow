@@ -25,7 +25,7 @@ export function ageOn(iso: string, today = new Date()) {
 
 // After an under-age answer, sign-up stays closed in this browser for a day so
 // the form can't simply be filled in again with a different year.
-const BLOCK_KEY = "tf_age_block";
+const BLOCK_KEY = "bw_age_block";
 const BLOCK_MS = 24 * 60 * 60 * 1000;
 
 export function signupBlocked() {

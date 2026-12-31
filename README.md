@@ -1,6 +1,6 @@
 # Braidwork
 
-Taskflow is a collaborative task management app built with Next.js, Express,
+Braidwork is a collaborative task management app built with Next.js, Express,
 Socket.IO, and PostgreSQL. It supports multiple workspaces, projects, task
 boards, comments, checklists, community updates, notifications, task search,
 analytics, invitations, and password recovery.
@@ -57,11 +57,11 @@ three projects, realistic tasks in several workflow states, task descriptions,
 assignees, checklists, comments, activity, notifications, and a community
 update. The demo accounts are intended for a local presentation only:
 
-- `demo@taskflow.local` / `TaskflowDemo2026!`
-- `alex@taskflow.local`, `sam@taskflow.local` and `dana@taskflow.local` use the
+- `demo@braidwork.local` / `BraidworkDemo2026!`
+- `alex@braidwork.local`, `sam@braidwork.local` and `dana@braidwork.local` use the
   same password
 
-Create an empty local PostgreSQL database named `taskflow_demo`, copy
+Create an empty local PostgreSQL database named `braidwork_demo`, copy
 `backend/.env.demo.example` to `backend/.env.demo`, then set the local
 PostgreSQL username and password in both database URLs. Seed the database:
 
@@ -129,21 +129,47 @@ cd frontend && npm run build && npm start
 
 ## Deployment
 
-- Provision PostgreSQL and set `DATABASE_URL` and `JWT_SECRET` as backend
-  environment secrets. Use TLS for remote databases.
-- Set `FRONTEND_URL` to the deployed frontend origin(s), comma-separated if
-  needed. Set `APP_URL` to the canonical public frontend origin.
-- Set SMTP values when email delivery is required.
-- Set `NEXT_PUBLIC_API_URL` to the public API origin when building the frontend.
-- Build and start each package with the commands above. The backend applies
-  pending migrations before binding its port; make sure the deploy identity can
-  create and alter the app's tables.
-- Expose the frontend and API over HTTPS. Configure the hosting platform's
-  health check to request `/health` from the API.
+Braidwork runs as two services and a database:
+
+- **Frontend** (`frontend/`, Next.js) on Vercel.
+- **API** (`backend/`, Express and Socket.IO) on Render. It needs a server that
+  stays running for live updates and a disk for uploads, which Vercel functions
+  don't provide. `render.yaml` describes the service.
+- **Database** on Neon (PostgreSQL).
+
+1. **Neon.** Create a project and copy the connection string for the `neondb`
+   database with connection pooling turned off (the host must not contain
+   `-pooler`, because migrations use session locks). Change `sslmode=require`
+   to `sslmode=verify-full` and remove `&channel_binding=require`.
+2. **Render.** New > Blueprint, then choose this repository. Set `DATABASE_URL`
+   to the Neon string and put a placeholder such as `https://example.com` in
+   `FRONTEND_URL` and `APP_URL` for now. `JWT_SECRET` is generated for you. When
+   the deploy finishes, open `https://<service>.onrender.com/health`; it should
+   return `{"ok":true}`. The API creates its tables on first start.
+3. **Vercel.** Add a new project from this repository with Root Directory
+   `frontend`. Set `NEXT_PUBLIC_API_URL` to the Render address (no trailing
+   slash) and `NEXT_PUBLIC_ENABLE_DEMO` to `false`, then deploy.
+4. **Back on Render,** set `FRONTEND_URL` and `APP_URL` to the Vercel production
+   address (for example `https://braidwork.vercel.app`) and save. Render
+   redeploys with the new values.
+5. Optional: set the `SMTP_*` values to send password-reset and invite emails,
+   and `SUPPORT_EMAIL` to receive reports.
+
+Notes:
+
+- Render's free plan sleeps after a while without traffic. The first request
+  afterwards is slow, and live updates reconnect on their own.
+- Uploaded attachments are kept on the server's disk, which the free plan resets
+  on every deploy or restart. To keep them, add a Render disk (paid), mount it
+  at `/var/data`, and set `UPLOADS_DIR=/var/data/uploads`.
+- Vercel preview deployments get their own addresses. Add one to `FRONTEND_URL`
+  (comma-separated) if you want it to reach the API.
+- `NEXT_PUBLIC_*` values are built into the frontend, so changing them on Vercel
+  needs a redeploy.
 
 ## Desktop packaging later
 
-Taskflow is a responsive web app. Layouts target phones, tablets, laptops, and wide screens, and the UI avoids browser-only chrome such as `window.open` popups. Auth uses `localStorage` plus a session cookie, and realtime uses Socket.IO against `NEXT_PUBLIC_API_URL`. A future Windows or Mac wrapper (Tauri or Electron) can load this frontend origin; keep secrets on the API, and consider moving tokens into the OS keychain if you add a native shell. Do not assume a particular browser engine beyond standard web APIs.
+Braidwork is a responsive web app. Layouts target phones, tablets, laptops, and wide screens, and the UI avoids browser-only chrome such as `window.open` popups. Auth uses `localStorage` plus a session cookie, and realtime uses Socket.IO against `NEXT_PUBLIC_API_URL`. A future Windows or Mac wrapper (Tauri or Electron) can load this frontend origin; keep secrets on the API, and consider moving tokens into the OS keychain if you add a native shell. Do not assume a particular browser engine beyond standard web APIs.
 
 ## Main routes
 

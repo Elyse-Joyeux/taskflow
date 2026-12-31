@@ -12,7 +12,7 @@ import AuthLayout from "@/components/auth/AuthLayout";
 import BirthDateField from "@/components/auth/BirthDateField";
 import PasswordField, { passwordIsValid } from "@/components/auth/PasswordField";
 
-const DEMO = { email: "demo@taskflow.local", password: "TaskflowDemo2026!" };
+const DEMO = { email: "demo@braidwork.local", password: "BraidworkDemo2026!" };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -32,11 +32,11 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
 
   const finishSignIn = useCallback(async () => {
     const params = new URLSearchParams(window.location.search);
-    const workspaceInvite = sessionStorage.getItem("taskflow_wsinvite");
-    const projectInvite = sessionStorage.getItem("taskflow_invite");
+    const workspaceInvite = sessionStorage.getItem("braidwork_wsinvite");
+    const projectInvite = sessionStorage.getItem("braidwork_invite");
     try {
       if (workspaceInvite) {
-        sessionStorage.removeItem("taskflow_wsinvite");
+        sessionStorage.removeItem("braidwork_wsinvite");
         const joined = await api<{ workspace_id: string; workspace_name: string }>(`/api/workspace-invites/${workspaceInvite}/accept`, { method: "POST" });
         setWorkspaceId(joined.workspace_id);
         toast.success(`You joined ${joined.workspace_name}`);
@@ -44,7 +44,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
         return;
       }
       if (projectInvite) {
-        sessionStorage.removeItem("taskflow_invite");
+        sessionStorage.removeItem("braidwork_invite");
         const accepted = await api<{ project_id: string }>(`/api/invites/${projectInvite}/accept`, { method: "POST" });
         router.push(`/projects/${accepted.project_id}`);
         return;
@@ -70,9 +70,9 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
     // Keep invites across the sign-in/sign-up switch.
     const invite = params.get("invite");
     const wsInvite = params.get("wsinvite");
-    if (invite) sessionStorage.setItem("taskflow_invite", invite);
-    if (wsInvite) sessionStorage.setItem("taskflow_wsinvite", wsInvite);
-    if (sessionStorage.getItem("taskflow_invite") || sessionStorage.getItem("taskflow_wsinvite")) {
+    if (invite) sessionStorage.setItem("braidwork_invite", invite);
+    if (wsInvite) sessionStorage.setItem("braidwork_wsinvite", wsInvite);
+    if (sessionStorage.getItem("braidwork_invite") || sessionStorage.getItem("braidwork_wsinvite")) {
       if (getToken()) {
         setBusy(true);
         void finishSignIn();
@@ -124,7 +124,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
     return (
       <AuthLayout
         title="You can’t create an account"
-        subtitle={`TaskFlow is for people aged ${MIN_AGE} and older.`}
+        subtitle={`Braidwork is for people aged ${MIN_AGE} and older.`}
         footer={<>Already have an account? <Link href="/login">Sign in</Link></>}
       >
         <div className="auth-blocked">
@@ -149,7 +149,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
       }
       footer={
         <>
-          {isSignup ? "Already have an account?" : "New to TaskFlow?"}{" "}
+          {isSignup ? "Already have an account?" : "New to Braidwork?"}{" "}
           <Link href={isSignup ? "/login" : "/signup"}>{isSignup ? "Sign in" : "Create an account"}</Link>
         </>
       }
@@ -164,7 +164,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
 
       {invited && (
         <p className="auth-notice auth-notice-info" role="status">
-          <UserPlus size={16} aria-hidden="true" /> You’ve been invited to join a team on TaskFlow. {isSignup ? "Create an account" : "Sign in"} to accept.
+          <UserPlus size={16} aria-hidden="true" /> You’ve been invited to join a team on Braidwork. {isSignup ? "Create an account" : "Sign in"} to accept.
         </p>
       )}
 
@@ -179,7 +179,7 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
           }}
         >
           <Users size={16} aria-hidden="true" />
-          <span><b>Try the demo workspace</b><small>Explore TaskFlow with sample projects and teammates</small></span>
+          <span><b>Try the demo workspace</b><small>Explore Braidwork with sample projects and teammates</small></span>
         </button>
       )}
 

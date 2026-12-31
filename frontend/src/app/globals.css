@@ -1,4 +1,4 @@
-/* Design Tokens (TaskFlow blue) */
+/* Design Tokens (Braidwork blue) */
 :root {
   color-scheme: light;
   --bg:        #f2f4f8;
@@ -309,10 +309,10 @@ select.input { padding-right: 34px; }
 .skeleton {
   background: linear-gradient(90deg, var(--surface-3) 0%, var(--surface-2) 50%, var(--surface-3) 100%);
   background-size: 200% 100%;
-  animation: tf-shimmer 1.3s ease-in-out infinite;
+  animation: bw-shimmer 1.3s ease-in-out infinite;
   border-radius: 12px;
 }
-@keyframes tf-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes bw-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 
 /* Main content wrapper */
@@ -1171,9 +1171,9 @@ select.input { padding-right: 34px; }
 .dashboard-spinner {
   display: inline-block; width: 22px; height: 22px; border-radius: 50%;
   border: 2px solid var(--line-2); border-top-color: var(--violet);
-  animation: tf-spin .8s linear infinite; margin-bottom: 10px;
+  animation: bw-spin .8s linear infinite; margin-bottom: 10px;
 }
-@keyframes tf-spin { to { transform: rotate(360deg); } }
+@keyframes bw-spin { to { transform: rotate(360deg); } }
 .dashboard-skeletons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 18px; }
 .dashboard-skeletons i { height: 88px; border-radius: var(--r-lg); background: var(--surface); }
 .chart-list { display: grid; gap: 10px; }

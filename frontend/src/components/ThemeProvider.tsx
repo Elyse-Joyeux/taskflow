@@ -27,7 +27,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("taskflow-theme") as Theme | null;
+      const saved = localStorage.getItem("braidwork-theme") as Theme | null;
       if (saved && ["light", "dark", "system"].includes(saved)) {
         setThemeState(saved);
       }
@@ -65,7 +65,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
     try {
-      localStorage.setItem("taskflow-theme", newTheme);
+      localStorage.setItem("braidwork-theme", newTheme);
     } catch {
       // Ignore localStorage errors
     }

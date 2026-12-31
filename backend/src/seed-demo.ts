@@ -19,12 +19,12 @@ if (!/^postgres(?:ql)?:$/.test(dbUrl.protocol) || !["localhost", "127.0.0.1", ":
   throw new Error("Demo seeding is restricted to PostgreSQL on this computer (localhost/loopback).");
 }
 
-const DEMO_PASSWORD = "TaskflowDemo2026!";
+const DEMO_PASSWORD = "BraidworkDemo2026!";
 const accounts = [
-  { key: "jordan", email: "demo@taskflow.local", name: "Jordan Lee", title: "Product lead" },
-  { key: "alex", email: "alex@taskflow.local", name: "Alex Morgan", title: "Frontend developer" },
-  { key: "sam", email: "sam@taskflow.local", name: "Sam Rivera", title: "Backend developer" },
-  { key: "dana", email: "dana@taskflow.local", name: "Dana Brooks", title: "Designer" },
+  { key: "jordan", email: "demo@braidwork.local", name: "Jordan Lee", title: "Product lead" },
+  { key: "alex", email: "alex@braidwork.local", name: "Alex Morgan", title: "Frontend developer" },
+  { key: "sam", email: "sam@braidwork.local", name: "Sam Rivera", title: "Backend developer" },
+  { key: "dana", email: "dana@braidwork.local", name: "Dana Brooks", title: "Designer" },
 ] as const;
 type Person = (typeof accounts)[number]["key"];
 
@@ -49,7 +49,7 @@ async function getUser(email: string, name: string, title: string) {
 }
 
 async function getWorkspace(ownerId: string) {
-  const name = "Taskflow Demo Team";
+  const name = "Braidwork Demo Team";
   const existing = await pool.query<{ id: string }>(
     "SELECT id FROM workspaces WHERE owner_id=$1 AND name=$2 ORDER BY created_at LIMIT 1",
     [ownerId, name],
@@ -310,11 +310,11 @@ async function main() {
       }),
     ]);
 
-    console.log("Taskflow demo workspace seeded on the local database.");
-    console.log(`Workspace: Taskflow Demo Team | Projects: ${projects.length} | Tasks: ${projects.reduce((sum, p) => sum + p.taskCount, 0)}`);
-    console.log("Demo account: demo@taskflow.local");
+    console.log("Braidwork demo workspace seeded on the local database.");
+    console.log(`Workspace: Braidwork Demo Team | Projects: ${projects.length} | Tasks: ${projects.reduce((sum, p) => sum + p.taskCount, 0)}`);
+    console.log("Demo account: demo@braidwork.local");
     console.log(`Demo password: ${DEMO_PASSWORD}`);
-    console.log("Teammates: alex@, sam@ and dana@taskflow.local (same password)");
+    console.log("Teammates: alex@, sam@ and dana@braidwork.local (same password)");
   } finally {
     await pool.end();
   }

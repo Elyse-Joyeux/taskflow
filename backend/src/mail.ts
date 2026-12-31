@@ -93,7 +93,7 @@ export function emailHtml({ preheader, heading, intro, code, button, footnote }:
   <tr><td align="center" style="padding:24px 12px">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
       <tr><td style="padding:0 4px 16px;font-family:${font};font-size:18px;font-weight:700;color:#182033">
-        <span style="display:inline-block;width:22px;height:22px;border-radius:6px;background:${BRAND};vertical-align:-5px;margin-right:8px"></span>TaskFlow
+        <span style="display:inline-block;width:22px;height:22px;border-radius:6px;background:${BRAND};vertical-align:-5px;margin-right:8px"></span>Braidwork
       </td></tr>
       <tr><td style="background:#ffffff;border:1px solid #e3e7ee;border-radius:14px;padding:28px 24px">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
@@ -105,7 +105,7 @@ export function emailHtml({ preheader, heading, intro, code, button, footnote }:
         </table>
       </td></tr>
       <tr><td style="padding:16px 4px 0;font-family:${font};font-size:12px;line-height:1.5;color:#7a8396">
-        Sent by TaskFlow. Task boards, team workload and a shared calendar for small teams.
+        Sent by Braidwork. Task boards, team workload and a shared calendar for small teams.
       </td></tr>
     </table>
   </td></tr>

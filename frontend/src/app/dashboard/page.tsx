@@ -103,7 +103,7 @@ export default function DashboardPage() {
 
   const refresh = () => load(true).then(() => toast.success("Dashboard updated"));
   const exportCsv = () =>
-    downloadFile(`/api/workspaces/${workspaceId}/export/tasks.csv`, `taskflow-tasks-${new Date().toISOString().slice(0, 10)}.csv`)
+    downloadFile(`/api/workspaces/${workspaceId}/export/tasks.csv`, `braidwork-tasks-${new Date().toISOString().slice(0, 10)}.csv`)
       .then(() => toast.success("Export started"))
       .catch((e: Error) => toast.error(e.message));
 

@@ -363,8 +363,8 @@ app.post(
       try {
         await sendEmail(
           user.email,
-          `${otp} is your TaskFlow reset code`,
-          `Hi ${user.display_name},\n\nUse this code to reset your TaskFlow password: ${otp}\nIt expires in 30 minutes and can be tried up to 5 times.\n\nOr open this link: ${resetUrl}\n\nIf you didn't ask to reset your password, ignore this email and your password won't change.`,
+          `${otp} is your Braidwork reset code`,
+          `Hi ${user.display_name},\n\nUse this code to reset your Braidwork password: ${otp}\nIt expires in 30 minutes and can be tried up to 5 times.\n\nOr open this link: ${resetUrl}\n\nIf you didn't ask to reset your password, ignore this email and your password won't change.`,
           emailHtml({
             preheader: `Your code is ${otp}. It expires in 30 minutes.`,
             heading: "Reset your password",
@@ -446,7 +446,7 @@ app.post(
 
     const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     const reporter = token ? await verifySession(token) : null;
-    const reference = `TF-${randomBytes(4).toString("hex").toUpperCase()}`;
+    const reference = `BW-${randomBytes(4).toString("hex").toUpperCase()}`;
     await q(
       "INSERT INTO concerns(reference,category,name,email,user_id,subject,details,link) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
       [reference, category, name || null, email, reporter?.sub ?? null, subject, details, link || null],
@@ -484,7 +484,7 @@ app.post(
   "/api/me/accept-terms",
   auth,
   h(async (req, res) => {
-    if (req.body?.accept !== true) return res.status(400).json({ error: "Agree to the terms to keep using TaskFlow" });
+    if (req.body?.accept !== true) return res.status(400).json({ error: "Agree to the terms to keep using Braidwork" });
     const u = (await q("SELECT age_confirmed_at FROM users WHERE id=$1", [me(res).sub])).rows[0];
     if (!u) return res.status(404).json({ error: "Account not found" });
     if (!u.age_confirmed_at) {
@@ -534,11 +534,11 @@ app.get(
       ]);
     const exportedAt = new Date().toISOString();
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("Content-Disposition", `attachment; filename="taskflow-data-${exportedAt.slice(0, 10)}.json"`);
+    res.setHeader("Content-Disposition", `attachment; filename="braidwork-data-${exportedAt.slice(0, 10)}.json"`);
     res.setHeader("Cache-Control", "no-store");
     res.send(JSON.stringify({
       exported_at: exportedAt,
-      note: "Your TaskFlow data. Attachments are listed by name; download the files themselves from each task.",
+      note: "Your Braidwork data. Attachments are listed by name; download the files themselves from each task.",
       account, workspaces, projects, tasks, comments, time_entries: timeEntries, attachments,
       community: { posts, replies }, activity, notifications, notification_settings: notificationSettings, reports,
     }, null, 2));
@@ -1090,12 +1090,12 @@ app.post(
     try {
       await sendEmail(
         email,
-        `${me(res).name} invited you to ${project.name} on TaskFlow`,
-        `${me(res).name} invited you to work on "${project.name}" in TaskFlow.\n\nAccept the invitation: ${inviteUrl}\n\nThis invitation expires in 7 days.`,
+        `${me(res).name} invited you to ${project.name} on Braidwork`,
+        `${me(res).name} invited you to work on "${project.name}" in Braidwork.\n\nAccept the invitation: ${inviteUrl}\n\nThis invitation expires in 7 days.`,
         emailHtml({
           preheader: `${me(res).name} invited you to ${project.name}`,
-          heading: `Join ${project.name} on TaskFlow`,
-          intro: `<b>${inviter}</b> invited you to work on <b>${projectName}</b> in TaskFlow.`,
+          heading: `Join ${project.name} on Braidwork`,
+          intro: `<b>${inviter}</b> invited you to work on <b>${projectName}</b> in Braidwork.`,
           button: { label: "Accept invitation", url: inviteUrl },
           footnote: `This invitation is for ${escapeHtml(email)} and expires in 7 days.`,
         }),
@@ -1902,11 +1902,11 @@ app.post("/api/workspaces/:id/invites", auth, h(async (req, res) => {
     try {
       await sendEmail(
         email,
-        `You're invited to join "${ws.name}" on TaskFlow`,
-        `${me(res).name} invited you to join the TaskFlow workspace "${ws.name}" as ${role}.\n\nAccept: ${inviteUrl}\n\nThis link expires in 7 days.`,
+        `You're invited to join "${ws.name}" on Braidwork`,
+        `${me(res).name} invited you to join the Braidwork workspace "${ws.name}" as ${role}.\n\nAccept: ${inviteUrl}\n\nThis link expires in 7 days.`,
         emailHtml({
           preheader: `${me(res).name} invited you to ${ws.name}`,
-          heading: `Join ${ws.name} on TaskFlow`,
+          heading: `Join ${ws.name} on Braidwork`,
           intro: `<b>${escapeHtml(me(res).name)}</b> invited you to the <b>${escapeHtml(ws.name)}</b> workspace as ${role === "admin" ? "an admin" : `a ${escapeHtml(role)}`}.`,
           button: { label: "Accept invitation", url: inviteUrl },
           footnote: `This invitation is for ${escapeHtml(email)} and expires in 7 days.`,
@@ -2047,7 +2047,7 @@ app.get("/api/workspaces/:id/export/tasks.csv", auth, h(async (req, res) => {
   };
   const csv = [headers.join(","), ...rows.map((r) => headers.map((h) => escape(r[h])).join(","))].join("\n");
   res.setHeader("Content-Type", "text/csv");
-  res.setHeader("Content-Disposition", `attachment; filename="taskflow-tasks-${new Date().toISOString().slice(0,10)}.csv"`);
+  res.setHeader("Content-Disposition", `attachment; filename="braidwork-tasks-${new Date().toISOString().slice(0,10)}.csv"`);
   res.send(csv);
 }));
 

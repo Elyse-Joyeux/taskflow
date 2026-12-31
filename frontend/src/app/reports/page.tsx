@@ -70,7 +70,7 @@ export default function ReportsPage() {
 
   const exportCsv = () => {
     if (!workspace) return;
-    downloadFile(`/api/workspaces/${workspace.id}/export/tasks.csv`, `taskflow-tasks-${new Date().toISOString().slice(0, 10)}.csv`)
+    downloadFile(`/api/workspaces/${workspace.id}/export/tasks.csv`, `braidwork-tasks-${new Date().toISOString().slice(0, 10)}.csv`)
       .then(() => toast.success("Export started"))
       .catch((e: Error) => toast.error(e.message));
   };

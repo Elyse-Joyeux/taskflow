@@ -78,7 +78,7 @@ export default function AnalyticsPage() {
               type="button"
               className="button button-secondary button-sm"
               onClick={() => {
-                downloadFile(`/api/workspaces/${getWorkspaceId() ?? ""}/export/tasks.csv`, "taskflow-tasks.csv").catch(() => setError("Export failed"));
+                downloadFile(`/api/workspaces/${getWorkspaceId() ?? ""}/export/tasks.csv`, "braidwork-tasks.csv").catch(() => setError("Export failed"));
               }}
             >
               <Download size={15} aria-hidden="true" /> Export CSV

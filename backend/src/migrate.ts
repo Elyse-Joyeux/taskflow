@@ -6,7 +6,7 @@ export async function applyMigrations(pool: Pool, dir: string) {
   const client = await pool.connect();
   try {
     // Serialize deploys so multiple API instances cannot apply the same DDL together.
-    await client.query("SELECT pg_advisory_lock(hashtext('taskflow-schema-migrations'))");
+    await client.query("SELECT pg_advisory_lock(hashtext('braidwork-schema-migrations'))");
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         filename TEXT PRIMARY KEY,
@@ -32,7 +32,7 @@ export async function applyMigrations(pool: Pool, dir: string) {
     }
   } finally {
     try {
-      await client.query("SELECT pg_advisory_unlock(hashtext('taskflow-schema-migrations'))");
+      await client.query("SELECT pg_advisory_unlock(hashtext('braidwork-schema-migrations'))");
     } finally {
       client.release();
     }

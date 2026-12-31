@@ -16,8 +16,8 @@ const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakart
 
 export const metadata: Metadata = {
   title: {
-    default: "TaskFlow",
-    template: "%s · TaskFlow",
+    default: "Braidwork",
+    template: "%s · Braidwork",
   },
   description: "Task boards, team workload and a shared calendar for small teams.",
 };
@@ -33,7 +33,7 @@ export const viewport: Viewport = {
 const themeScript = `
 (function() {
   try {
-    var theme = localStorage.getItem('taskflow-theme');
+    var theme = localStorage.getItem('braidwork-theme');
     if (!theme || theme === 'system') {
       theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
