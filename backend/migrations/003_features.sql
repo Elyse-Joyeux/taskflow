@@ -3,7 +3,7 @@
 -- All statements are idempotent (IF NOT EXISTS / IF EXISTS).
 -- ============================================================
 
--- ── Subtasks ─────────────────────────────────────────────────
+-- Subtasks
 CREATE TABLE IF NOT EXISTS subtasks (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   task_id       UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS subtasks (
 );
 CREATE INDEX IF NOT EXISTS idx_subtasks_task ON subtasks(task_id, "order");
 
--- ── Task dependencies ─────────────────────────────────────────
+-- Task dependencies
 -- A task "depends on" another: task_id cannot enter in_progress
 -- until depends_on_id is done (enforced at the API layer).
 CREATE TABLE IF NOT EXISTS task_dependencies (
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS task_dependencies (
 );
 CREATE INDEX IF NOT EXISTS idx_task_dep_dep ON task_dependencies(depends_on_id);
 
--- ── File attachments ──────────────────────────────────────────
+-- File attachments
 CREATE TABLE IF NOT EXISTS attachments (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   task_id       UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS attachments (
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments(task_id, created_at DESC);
 
--- ── Milestones ────────────────────────────────────────────────
+-- Milestones
 CREATE TABLE IF NOT EXISTS milestones (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id    UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -59,7 +59,7 @@ CREATE INDEX IF NOT EXISTS idx_milestones_project ON milestones(project_id, due_
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS milestone_id UUID REFERENCES milestones(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_milestone ON tasks(milestone_id) WHERE milestone_id IS NOT NULL;
 
--- ── Notification preferences ──────────────────────────────────
+-- Notification preferences
 CREATE TABLE IF NOT EXISTS notification_preferences (
   user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   event_type          TEXT NOT NULL,   -- e.g. 'task.assigned', 'comment', 'deadline'
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
   PRIMARY KEY (user_id, event_type)
 );
 
--- ── Workspace invitations ─────────────────────────────────────
+-- Workspace invitations
 CREATE TABLE IF NOT EXISTS workspace_invites (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id  UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS workspace_invites (
 );
 CREATE INDEX IF NOT EXISTS idx_ws_invites_token ON workspace_invites(token);
 
--- ── Automation rules ──────────────────────────────────────────
+-- Automation rules
 CREATE TABLE IF NOT EXISTS automation_rules (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id  UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS automation_rules (
 CREATE INDEX IF NOT EXISTS idx_automation_workspace ON automation_rules(workspace_id, enabled);
 CREATE INDEX IF NOT EXISTS idx_automation_project  ON automation_rules(project_id)  WHERE project_id IS NOT NULL;
 
--- ── Automation execution log ──────────────────────────────────
+-- Automation execution log
 CREATE TABLE IF NOT EXISTS automation_logs (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   rule_id       UUID NOT NULL REFERENCES automation_rules(id) ON DELETE CASCADE,
@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS automation_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_automation_logs_rule ON automation_logs(rule_id, executed_at DESC);
 
--- ── Recurring task templates ───────────────────────────────────
+-- Recurring task templates
 CREATE TABLE IF NOT EXISTS recurring_tasks (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id      UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -138,7 +138,7 @@ CREATE INDEX IF NOT EXISTS idx_recurring_next ON recurring_tasks(next_run_at) WH
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS recurring_task_id UUID REFERENCES recurring_tasks(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_recurring ON tasks(recurring_task_id) WHERE recurring_task_id IS NOT NULL;
 
--- ── Task watchers / subscribers ───────────────────────────────
+-- Task watchers / subscribers
 CREATE TABLE IF NOT EXISTS task_watchers (
   task_id    UUID NOT NULL REFERENCES tasks(id)  ON DELETE CASCADE,
   user_id    UUID NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
@@ -147,14 +147,14 @@ CREATE TABLE IF NOT EXISTS task_watchers (
 );
 CREATE INDEX IF NOT EXISTS idx_watchers_user ON task_watchers(user_id);
 
--- ── Comment threading (parent_id) ─────────────────────────────
+-- Comment threading (parent_id)
 ALTER TABLE comments ADD COLUMN IF NOT EXISTS parent_id UUID REFERENCES comments(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments(parent_id) WHERE parent_id IS NOT NULL;
 
--- ── Task acceptance criteria ───────────────────────────────────
+-- Task acceptance criteria
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS acceptance_criteria TEXT NOT NULL DEFAULT '';
 
--- ── Updated-at trigger helper ─────────────────────────────────
+-- Updated-at trigger helper
 -- Function used by triggers to auto-stamp updated_at.
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -189,7 +189,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- ── Additional performance indexes ────────────────────────────
+-- Additional performance indexes
 CREATE INDEX IF NOT EXISTS idx_tasks_assignee    ON tasks(assignee_id) WHERE assignee_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_due_date    ON tasks(due_date)    WHERE due_date IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_created_by  ON tasks(created_by)  WHERE created_by IS NOT NULL;

@@ -20,6 +20,7 @@ import { allowedStatuses, canTransition, STATUSES, transitionError } from "./wor
 interface JwtUser {
   sub: string;
   name: string;
+  tv?: number; // users.token_version when the token was issued
 }
 const {
   DATABASE_URL,
@@ -46,7 +47,7 @@ const q = (t: string, p?: unknown[]) => pool.query(t, p);
 const mailer = SMTP_HOST && SMTP_USER && SMTP_PASS
   ? nodemailer.createTransport({ host: SMTP_HOST, port: Number(SMTP_PORT), secure: Number(SMTP_PORT) === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } })
   : null;
-// ── File upload storage ───────────────────────────────────────
+// File upload storage
 const UPLOADS_DIR = process.env.UPLOADS_DIR ?? path.join(__dirname, "..", "uploads");
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
@@ -116,19 +117,54 @@ app.use(helmet());
 app.use(cors(corsOptions));
 app.use(express.json({ limit: "100kb" }));
 
-const sign = (id: string, name: string) =>
-  jwt.sign({ sub: id, name } as JwtUser, JWT_SECRET, { expiresIn: "8h" });
-const auth = (req: Request, res: Response, next: NextFunction) => {
+// Session lengths: a normal sign-in lasts a working day; "keep me signed in" lasts 30 days.
+const SESSION_TTL = { short: 12 * 60 * 60, long: 30 * 24 * 60 * 60 } as const;
+const sign = (id: string, name: string, tokenVersion = 0, remember = false) =>
+  jwt.sign({ sub: id, name, tv: tokenVersion } as JwtUser, JWT_SECRET, {
+    expiresIn: remember ? SESSION_TTL.long : SESSION_TTL.short,
+  });
+
+// Bumping users.token_version revokes every token issued before it.
+const verifySession = async (token: string): Promise<JwtUser | null> => {
+  let payload: JwtUser;
   try {
-    res.locals.user = jwt.verify(
-      (req.headers.authorization || "").replace("Bearer ", ""),
-      JWT_SECRET,
-    ) as JwtUser;
-    next();
+    payload = jwt.verify(token, JWT_SECRET) as JwtUser;
   } catch {
-    res.status(401).json({ error: "Unauthorized" });
+    return null;
   }
+  const row = (await q("SELECT token_version FROM users WHERE id=$1", [payload.sub])).rows[0];
+  if (!row || Number(row.token_version) !== Number(payload.tv ?? 0)) return null;
+  return payload;
 };
+const auth = (req: Request, res: Response, next: NextFunction) => {
+  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  verifySession(token)
+    .then((user) => {
+      if (!user) return res.status(401).json({ error: "Your session has expired. Please sign in again." });
+      res.locals.user = user;
+      next();
+    })
+    .catch(next);
+};
+
+// Passwords: 8+ characters with a letter and a number. bcrypt only reads the
+// first 72 bytes, so longer passwords are rejected rather than silently truncated.
+function passwordProblem(password: string): string | null {
+  if (password.length < 8) return "Password must be at least 8 characters";
+  if (Buffer.byteLength(password, "utf8") > 72) return "Password must be 72 bytes or fewer";
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return "Password must include at least one letter and one number";
+  return null;
+}
+const MAX_FAILED_LOGINS = 5;
+const LOCKOUT_MINUTES = 15;
+// Compared against when the email is unknown so response timing does not reveal accounts.
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(randomBytes(16).toString("hex"), 12);
+const publicUser = (u: { id: string; display_name: string; email: string; job_title?: string }) => ({
+  id: u.id,
+  name: u.display_name,
+  email: u.email,
+  job_title: u.job_title ?? "",
+});
 
 const h =
   (fn: (req: Request, res: Response) => Promise<unknown>) =>
@@ -248,31 +284,27 @@ app.post(
   "/api/register",
   limiter,
   h(async (req, res) => {
-    const { email, password, name } = req.body ?? {};
-    if (
-      !/^\S+@\S+\.\S+$/.test(email ?? "") ||
-      (password ?? "").length < 8 ||
-      !(name ?? "").trim()
-    )
-      return res
-        .status(400)
-        .json({ error: "Valid name, email and 8+ char password required" });
+    const email = String(req.body?.email ?? "").trim().toLowerCase();
+    const password = String(req.body?.password ?? "");
+    const name = String(req.body?.name ?? "").trim();
+    const remember = req.body?.remember === true;
+    if (!name) return res.status(400).json({ error: "Enter your name" });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address" });
+    const problem = passwordProblem(password);
+    if (problem) return res.status(400).json({ error: problem });
 
     try {
       const u = (
         await q(
-          "INSERT INTO users(email,display_name,password_hash) VALUES($1,$2,$3) RETURNING id,display_name",
-          [
-          email.trim().toLowerCase(),
-            name.trim().slice(0, 40),
-            await bcrypt.hash(password, 12),
-          ],
+          "INSERT INTO users(email,display_name,password_hash,last_login_at) VALUES($1,$2,$3,now()) RETURNING id,display_name,email,job_title,token_version",
+          [email, name.slice(0, 40), await bcrypt.hash(password, 12)],
         )
       ).rows[0];
       const workspace = await ensureWorkspace(u.id, u.display_name);
       return res.status(201).json({
-        token: sign(u.id, u.display_name),
-        user: { id: u.id, name: u.display_name },
+        token: sign(u.id, u.display_name, u.token_version, remember),
+        expires_in: remember ? SESSION_TTL.long : SESSION_TTL.short,
+        user: publicUser(u),
         workspace,
       });
     } catch (error) {
@@ -287,19 +319,35 @@ app.post(
   "/api/login",
   limiter,
   h(async (req, res) => {
-    const { email, password } = req.body ?? {};
-    const u = (
-      await q("SELECT * FROM users WHERE email=$1", [
-        String(email ?? "").trim().toLowerCase(),
-      ])
-    ).rows[0];
-    if (!u || !(await bcrypt.compare(String(password ?? ""), u.password_hash)))
-      return res.status(401).json({ error: "Invalid credentials" });
+    const email = String(req.body?.email ?? "").trim().toLowerCase();
+    const password = String(req.body?.password ?? "");
+    const remember = req.body?.remember === true;
+    const u = (await q("SELECT * FROM users WHERE email=$1", [email])).rows[0];
+    if (u?.locked_until && new Date(u.locked_until) > new Date()) {
+      const minutes = Math.max(1, Math.ceil((new Date(u.locked_until).getTime() - Date.now()) / 60000));
+      return res.status(429).json({ error: `Too many failed sign-in attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}, or reset your password.` });
+    }
+    const valid = await bcrypt.compare(password, u?.password_hash ?? DUMMY_PASSWORD_HASH);
+    if (!u || !valid) {
+      if (u) {
+        // Lock the account for a while after repeated failures, then start counting again.
+        await q(
+          `UPDATE users SET
+             failed_login_count = CASE WHEN failed_login_count + 1 >= $2 THEN 0 ELSE failed_login_count + 1 END,
+             locked_until = CASE WHEN failed_login_count + 1 >= $2 THEN now() + ($3 || ' minutes')::interval ELSE locked_until END
+           WHERE id=$1`,
+          [u.id, MAX_FAILED_LOGINS, LOCKOUT_MINUTES],
+        );
+      }
+      return res.status(401).json({ error: "Incorrect email or password" });
+    }
+    await q("UPDATE users SET failed_login_count=0, locked_until=NULL, last_login_at=now() WHERE id=$1", [u.id]);
 
     const workspace = await ensureWorkspace(u.id, u.display_name);
     res.json({
-      token: sign(u.id, u.display_name),
-      user: { id: u.id, name: u.display_name },
+      token: sign(u.id, u.display_name, u.token_version, remember),
+      expires_in: remember ? SESSION_TTL.long : SESSION_TTL.short,
+      user: publicUser(u),
       workspace,
     });
   }),
@@ -344,12 +392,15 @@ app.post(
     const otp = String(req.body?.otp ?? "").trim();
     const hasToken = /^[a-f0-9]{64}$/.test(token);
     const hasOtp = /^\d{6}$/.test(otp) && /^\S+@\S+\.\S+$/.test(email);
-    if ((!hasToken && !hasOtp) || password.length < 8)
-      return res.status(400).json({ error: "Use a valid reset link or email code, and a password with at least 8 characters" });
+    if (!hasToken && !hasOtp)
+      return res.status(400).json({ error: "Use a valid reset link or email code" });
+    const problem = passwordProblem(password);
+    if (problem) return res.status(400).json({ error: problem });
     const passwordHash = await bcrypt.hash(password, 12);
+    // Resetting also signs out every existing session and clears any lockout.
     const consumed = await q(
       `WITH consumed AS (DELETE FROM password_resets WHERE expires_at>now() AND ((token_hash=$1 AND $1<>'') OR (user_id=(SELECT id FROM users WHERE email=$2) AND otp_hash=$3 AND $3<>'' AND attempts<5)) RETURNING user_id),
-       updated AS (UPDATE users SET password_hash=$4 WHERE id=(SELECT user_id FROM consumed) RETURNING id)
+       updated AS (UPDATE users SET password_hash=$4, token_version=token_version+1, failed_login_count=0, locked_until=NULL WHERE id=(SELECT user_id FROM consumed) RETURNING id)
        SELECT id FROM updated`,
       [hasToken ? hashToken(token) : "", email, hasOtp ? hashToken(otp) : "", passwordHash],
     );
@@ -365,9 +416,20 @@ app.get(
   "/api/me",
   auth,
   h(async (_req, res) => {
-    const u = (await q("SELECT id,email,display_name,created_at FROM users WHERE id=$1", [me(res).sub])).rows[0];
+    const u = (await q("SELECT id,email,display_name,job_title,created_at,last_login_at FROM users WHERE id=$1", [me(res).sub])).rows[0];
     if (!u) return res.status(404).json({ error: "Account not found" });
     res.json(u);
+  }),
+);
+
+// Revokes every session for this account, including the current one.
+app.post(
+  "/api/logout-all",
+  auth,
+  h(async (_req, res) => {
+    await q("UPDATE users SET token_version=token_version+1 WHERE id=$1", [me(res).sub]);
+    io.in("user:" + me(res).sub).disconnectSockets(true);
+    res.json({ ok: true });
   }),
 );
 
@@ -381,18 +443,26 @@ app.patch(
     const newPassword = String(req.body?.new_password ?? "");
     if (!name || !/^\S+@\S+\.\S+$/.test(email))
       return res.status(400).json({ error: "Enter a valid name and email address" });
-    const existing = (await q("SELECT id,email,display_name,password_hash FROM users WHERE id=$1", [me(res).sub])).rows[0];
+    const existing = (await q("SELECT id,email,display_name,job_title,password_hash FROM users WHERE id=$1", [me(res).sub])).rows[0];
     if (!existing) return res.status(404).json({ error: "Account not found" });
-    if (newPassword && newPassword.length < 8)
-      return res.status(400).json({ error: "New password must be at least 8 characters" });
+    const jobTitle = req.body?.job_title === undefined ? existing.job_title : String(req.body.job_title).trim().slice(0, 60);
+    if (newPassword) {
+      const problem = passwordProblem(newPassword);
+      if (problem) return res.status(400).json({ error: problem });
+    }
     if ((newPassword || email !== existing.email) && !(await bcrypt.compare(currentPassword, existing.password_hash)))
       return res.status(400).json({ error: "Enter your current password to change your email or password" });
     try {
+      // A password change signs out other sessions; the caller gets a fresh token.
       const updated = (await q(
-        "UPDATE users SET display_name=$1,email=$2,password_hash=CASE WHEN $3::text IS NULL THEN password_hash ELSE $3 END WHERE id=$4 RETURNING id,email,display_name,created_at",
-        [name, email, newPassword ? await bcrypt.hash(newPassword, 12) : null, existing.id],
+        `UPDATE users SET display_name=$1, email=$2, job_title=$5,
+           password_hash=CASE WHEN $3::text IS NULL THEN password_hash ELSE $3 END,
+           token_version=CASE WHEN $3::text IS NULL THEN token_version ELSE token_version+1 END
+         WHERE id=$4 RETURNING id,email,display_name,job_title,created_at,token_version`,
+        [name, email, newPassword ? await bcrypt.hash(newPassword, 12) : null, existing.id, jobTitle],
       )).rows[0];
-      res.json({ ...updated, token: sign(updated.id, updated.display_name) });
+      const { token_version: tokenVersion, ...profile } = updated;
+      res.json({ ...profile, token: sign(updated.id, updated.display_name, tokenVersion) });
     } catch (e) {
       if ((e as { code?: string }).code === "23505") return res.status(400).json({ error: "That email address is already in use" });
       throw e;
@@ -451,7 +521,7 @@ app.get(
     res.json(
       (
         await q(
-          `SELECT u.id, u.display_name, u.email, m.role
+          `SELECT u.id, u.display_name, u.email, u.job_title, m.role, m.created_at AS joined_at
            FROM workspace_members m JOIN users u ON u.id=m.user_id
            WHERE m.workspace_id=$1 ORDER BY m.role, u.display_name`,
           [routeId(req)],
@@ -563,12 +633,75 @@ app.get(
         [wid, uid],
       )
     ).rows;
+    // Everything below is scoped to projects the caller belongs to, like the stats above.
+    const visibleTasks = `SELECT t.* FROM tasks t
+      JOIN projects p ON p.id=t.project_id
+      JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=$2
+      WHERE p.workspace_id=$1 AND p.archived_at IS NULL`;
+    const overview = (
+      await q(
+        `WITH visible AS (${visibleTasks})
+         SELECT
+           (SELECT COALESCE(round(avg(EXTRACT(EPOCH FROM (updated_at - created_at)) / 86400)::numeric, 1), 0)::float
+              FROM visible WHERE status='done' AND updated_at >= now() - interval '90 days') AS avg_cycle_days,
+           (SELECT count(*)::int FROM visible WHERE status IN ('in_progress','in_review')) AS active_count,
+           (SELECT count(DISTINCT v.project_id)::int FROM visible v
+              JOIN projects p ON p.id=v.project_id
+              WHERE v.status<>'done' AND (v.due_date < CURRENT_DATE OR p.due_date < CURRENT_DATE)) AS at_risk_projects`,
+        [wid, uid],
+      )
+    ).rows[0];
+    const activityHourly = (
+      await q(
+        `SELECT date_trunc('hour', ae.created_at) AS hour, count(*)::int AS count
+         FROM activity_events ae
+         JOIN projects p ON p.id=ae.project_id
+         JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=$2
+         WHERE p.workspace_id=$1 AND ae.created_at >= now() - interval '7 days'
+         GROUP BY 1 ORDER BY 1`,
+        [wid, uid],
+      )
+    ).rows;
+    const activityMembers = (
+      await q(
+        `WITH events AS (
+           SELECT ae.actor_id, ae.created_at FROM activity_events ae
+           JOIN projects p ON p.id=ae.project_id
+           JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=$2
+           WHERE p.workspace_id=$1 AND ae.created_at >= now() - interval '14 days'
+         )
+         SELECT
+           (SELECT count(*)::int FROM workspace_members WHERE workspace_id=$1) AS member_count,
+           (SELECT count(DISTINCT actor_id)::int FROM events WHERE created_at >= now() - interval '7 days') AS active_this_week,
+           (SELECT count(DISTINCT actor_id)::int FROM events WHERE created_at < now() - interval '7 days') AS active_last_week`,
+        [wid, uid],
+      )
+    ).rows[0];
+    const workload = (
+      await q(
+        `SELECT u.id, u.display_name, u.email, u.job_title, wm.role,
+           count(t.id) FILTER (WHERE t.status<>'done')::int AS open_count,
+           count(t.id) FILTER (WHERE t.status<>'done' AND t.due_date < CURRENT_DATE)::int AS overdue_count,
+           count(t.id) FILTER (WHERE t.status='done' AND t.updated_at >= now() - interval '7 days')::int AS done_week
+         FROM workspace_members wm
+         JOIN users u ON u.id=wm.user_id
+         LEFT JOIN (${visibleTasks}) t ON t.assignee_id=u.id
+         WHERE wm.workspace_id=$1
+         GROUP BY u.id, u.display_name, u.email, u.job_title, wm.role
+         ORDER BY open_count DESC, u.display_name
+         LIMIT 50`,
+        [wid, uid],
+      )
+    ).rows;
     res.json({
       workspace_id: wid,
       stats,
+      overview,
       by_status: byStatus,
       by_priority: byPriority,
       recent,
+      activity: { hourly: activityHourly, ...activityMembers },
+      workload,
     });
   }),
 );
@@ -618,7 +751,11 @@ app.get(
     res.json(
       (
         await q(
-          `SELECT p.*, (SELECT count(*) FROM tasks WHERE project_id=p.id)::int AS task_count FROM projects p
+          `SELECT p.*,
+             (SELECT count(*) FROM tasks WHERE project_id=p.id)::int AS task_count,
+             (SELECT count(*) FROM tasks WHERE project_id=p.id AND status='done')::int AS done_count,
+             (SELECT count(*) FROM tasks WHERE project_id=p.id AND status<>'done' AND due_date < CURRENT_DATE)::int AS overdue_count
+           FROM projects p
     JOIN project_members m ON m.project_id=p.id
     JOIN workspace_members wm ON wm.workspace_id=p.workspace_id AND wm.user_id=m.user_id
     WHERE m.user_id=$1 AND ($2::uuid IS NULL OR p.workspace_id=$2) ORDER BY p.created_at DESC`,
@@ -1244,7 +1381,7 @@ app.post(
   }),
 );
 
-// ── Serve uploaded files (private – membership checked) ───────
+// Serve uploaded files (private – membership checked)
 app.get(
   "/uploads/:stored",
   auth,
@@ -1260,7 +1397,7 @@ app.get(
   }),
 );
 
-// ── Attachments ───────────────────────────────────────────────
+// Attachments
 app.get("/api/tasks/:id/attachments", auth, h(async (req, res) => {
   const t = await taskFor(req, res); if (!t) return;
   res.json((await q("SELECT id,filename,mime_type,size_bytes,created_at,uploaded_by FROM attachments WHERE task_id=$1 ORDER BY created_at", [t.id])).rows);
@@ -1297,7 +1434,7 @@ app.delete("/api/attachments/:id", auth, h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ── Subtasks ──────────────────────────────────────────────────
+// Subtasks
 app.get("/api/tasks/:id/subtasks", auth, h(async (req, res) => {
   const t = await taskFor(req, res); if (!t) return;
   res.json((await q('SELECT * FROM subtasks WHERE task_id=$1 ORDER BY "order",created_at', [t.id])).rows);
@@ -1336,7 +1473,7 @@ app.delete("/api/subtasks/:id", auth, h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ── Task dependencies ─────────────────────────────────────────
+// Task dependencies
 app.get("/api/tasks/:id/dependencies", auth, h(async (req, res) => {
   const t = await taskFor(req, res); if (!t) return;
   const blockers = (await q(
@@ -1372,7 +1509,7 @@ app.delete("/api/tasks/:id/dependencies/:depId", auth, h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ── Task watchers ─────────────────────────────────────────────
+// Task watchers
 app.get("/api/tasks/:id/watchers", auth, h(async (req, res) => {
   const t = await taskFor(req, res); if (!t) return;
   res.json((await q("SELECT tw.user_id,u.display_name FROM task_watchers tw JOIN users u ON u.id=tw.user_id WHERE tw.task_id=$1", [t.id])).rows);
@@ -1388,7 +1525,7 @@ app.delete("/api/tasks/:id/watch", auth, h(async (req, res) => {
   res.json({ watching: false });
 }));
 
-// ── Milestones ────────────────────────────────────────────────
+// Milestones
 app.get("/api/projects/:id/milestones", auth, h(async (req, res) => {
   const pid = routeId(req);
   if (!(await isMember(pid, me(res).sub))) return res.status(404).json({ error: "Project not found" });
@@ -1439,7 +1576,7 @@ app.delete("/api/milestones/:id", auth, h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ── Automation rules ──────────────────────────────────────────
+// Automation rules
 app.get("/api/workspaces/:id/automations", auth, h(async (req, res) => {
   const wid = routeId(req);
   if (!(await workspaceRole(wid, me(res).sub))) return res.status(404).json({ error: "Workspace not found" });
@@ -1494,7 +1631,7 @@ app.get("/api/automations/:id/logs", auth, h(async (req, res) => {
   res.json((await q("SELECT * FROM automation_logs WHERE rule_id=$1 ORDER BY executed_at DESC LIMIT 50", [routeId(req)])).rows);
 }));
 
-// ── Recurring tasks ───────────────────────────────────────────
+// Recurring tasks
 app.get("/api/projects/:id/recurring", auth, h(async (req, res) => {
   const pid = routeId(req);
   if (!(await isMember(pid, me(res).sub))) return res.status(404).json({ error: "Project not found" });
@@ -1533,7 +1670,7 @@ app.delete("/api/recurring/:id", auth, h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ── Workspace invitations ─────────────────────────────────────
+// Workspace invitations
 app.post("/api/workspaces/:id/invites", auth, h(async (req, res) => {
   const wid = routeId(req);
   if (!(await canManageWorkspace(wid, me(res).sub))) return res.status(403).json({ error: "Only workspace owners and admins can invite members" });
@@ -1541,7 +1678,8 @@ app.post("/api/workspaces/:id/invites", auth, h(async (req, res) => {
   const role  = String(req.body?.role ?? "member");
   if (!["admin","member"].includes(role)) return res.status(400).json({ error: "Role must be admin or member" });
   if (email && !/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address" });
-  if (!mailer || !SMTP_FROM) return res.status(503).json({ error: "Email is not configured. Set SMTP settings in the backend environment." });
+  // A shareable link works without email; only emailed invites need SMTP.
+  if (email && (!mailer || !SMTP_FROM)) return res.status(503).json({ error: "Email is not configured, so invites can't be emailed. Create a shareable link instead, or set SMTP settings in the backend environment." });
   const token = randomBytes(24).toString("hex");
   await q("INSERT INTO workspace_invites(workspace_id,email,token,role,created_by) VALUES($1,$2,$3,$4,$5)", [wid, email || null, token, role, me(res).sub]);
   const ws = (await q("SELECT name FROM workspaces WHERE id=$1", [wid])).rows[0];
@@ -1572,7 +1710,7 @@ app.post("/api/workspace-invites/:token/accept", auth, h(async (req, res) => {
   res.json({ workspace_id: inv.workspace_id, workspace_name: ws?.name ?? "", role: inv.role });
 }));
 
-// ── Notification preferences ──────────────────────────────────
+// Notification preferences
 app.get("/api/notification-preferences", auth, h(async (_req, res) => {
   const rows = (await q("SELECT event_type,in_app,email_enabled FROM notification_preferences WHERE user_id=$1", [me(res).sub])).rows;
   // Return defaults merged with stored prefs
@@ -1597,7 +1735,7 @@ app.patch("/api/notification-preferences", auth, h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ── Analytics / reporting ─────────────────────────────────────
+// Analytics / reporting
 app.get("/api/workspaces/:id/analytics", auth, h(async (req, res) => {
   const wid = routeId(req);
   if (!(await workspaceRole(wid, me(res).sub))) return res.status(404).json({ error: "Workspace not found" });
@@ -1606,12 +1744,13 @@ app.get("/api/workspaces/:id/analytics", auth, h(async (req, res) => {
 
   // Task completions per day (last N days)
   const completionTrend = (await q(
-    `SELECT DATE(ae.created_at) AS day, count(*)::int AS count
+    // Plain YYYY-MM-DD text: pg turns DATE into a local-midnight timestamp, which shifts days in non-UTC zones.
+    `SELECT to_char(DATE(ae.created_at), 'YYYY-MM-DD') AS day, count(*)::int AS count
      FROM activity_events ae
      JOIN projects p ON p.id=ae.project_id
      JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=$2
      WHERE p.workspace_id=$1 AND ae.action='task.status_changed'
-       AND ae.details->>'changes' LIKE '%"status":"done"%'
+       AND ae.details->'changes'->>'status' = 'done'
        AND ae.created_at >= now() - ($3 || ' days')::interval
      GROUP BY 1 ORDER BY 1`,
     [wid, uid, days],
@@ -1690,7 +1829,7 @@ app.get("/api/workspaces/:id/export/tasks.csv", auth, h(async (req, res) => {
   res.send(csv);
 }));
 
-// ── Task list with pagination & filters ───────────────────────
+// Task list with pagination & filters
 app.get("/api/projects/:id/tasks", auth, h(async (req, res) => {
   const pid = routeId(req);
   if (!(await isMember(pid, me(res).sub))) return res.status(404).json({ error: "Project not found" });
@@ -1736,7 +1875,7 @@ app.get("/api/projects/:id/tasks", auth, h(async (req, res) => {
   res.json({ tasks: result, total, page, limit, pages: Math.ceil(total / limit) });
 }));
 
-// ── Single task with full detail ──────────────────────────────
+// Single task with full detail
 app.get("/api/tasks/:id", auth, h(async (req, res) => {
   const t = await taskFor(req, res);
   if (!t) return;
@@ -1760,7 +1899,7 @@ app.get("/api/tasks/:id", auth, h(async (req, res) => {
   });
 }));
 
-// ── Project activity feed ──────────────────────────────────────
+// Project activity feed
 app.get("/api/projects/:id/activity", auth, h(async (req, res) => {
   const pid = routeId(req);
   if (!(await isMember(pid, me(res).sub))) return res.status(404).json({ error: "Project not found" });
@@ -1780,7 +1919,7 @@ app.get("/api/projects/:id/activity", auth, h(async (req, res) => {
   res.json({ activity: rows, total, page, limit });
 }));
 
-// ── "My tasks" with richer filtering ─────────────────────────
+// "My tasks" with richer filtering
 app.get("/api/my-tasks/overdue", auth, h(async (req, res) => {
   const workspaceId = await activeWorkspace(req, res);
   if (!workspaceId) return;
@@ -1812,7 +1951,7 @@ app.get("/api/my-tasks/upcoming", auth, h(async (req, res) => {
   )).rows);
 }));
 
-// ── Calendar: tasks with dates (for calendar view) ────────────
+// Calendar: tasks with dates (for calendar view)
 app.get("/api/calendar", auth, h(async (req, res) => {
   const workspaceId = await activeWorkspace(req, res);
   if (!workspaceId) return;
@@ -1836,7 +1975,7 @@ app.get("/api/calendar", auth, h(async (req, res) => {
   res.json(rows);
 }));
 
-// ── Automation engine: run eligible rules ─────────────────────
+// Automation engine: run eligible rules
 // Internal helper – runs after task status changes
 async function runAutomations(
   workspaceId: string, projectId: string, taskId: string,
@@ -1887,7 +2026,7 @@ async function runAutomations(
   }
 }
 
-// ── Recurring task scheduler ──────────────────────────────────
+// Recurring task scheduler
 // Runs on a 5-min interval; generates tasks when next_run_at <= today.
 async function processRecurringTasks() {
   const due = (await q("SELECT * FROM recurring_tasks WHERE active=true AND next_run_at <= CURRENT_DATE")).rows as Array<{
@@ -1936,15 +2075,13 @@ app.use(
 
 // real time
 io.use((s, next) => {
-  try {
-    s.data.user = jwt.verify(
-      String(s.handshake.auth.token),
-      JWT_SECRET,
-    ) as JwtUser;
-    next();
-  } catch {
-    next(new Error("unauthorized"));
-  }
+  verifySession(String(s.handshake.auth.token))
+    .then((user) => {
+      if (!user) return next(new Error("unauthorized"));
+      s.data.user = user;
+      next();
+    })
+    .catch(() => next(new Error("unauthorized")));
 });
 io.on("connection", (s) => {
   const u: JwtUser = s.data.user;

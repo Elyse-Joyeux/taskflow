@@ -134,6 +134,27 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
     expect(started.body.status).toBe("in_progress");
   });
 
+  it("counts finished tasks in the analytics completion trend", async () => {
+    const created = await request(app)
+      .post(`/api/projects/${projectId}/tasks`)
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({ title: "Ship the pricing page", status: "todo" });
+    expect(created.status).toBe(201);
+    for (const status of ["in_progress", "in_review", "done"]) {
+      const moved = await request(app)
+        .patch(`/api/tasks/${created.body.id}`)
+        .set("Authorization", `Bearer ${aliceToken}`)
+        .send({ status });
+      expect(moved.status).toBe(200);
+    }
+    const analytics = await request(app)
+      .get(`/api/workspaces/${workspaceId}/analytics`)
+      .set("Authorization", `Bearer ${aliceToken}`);
+    expect(analytics.status).toBe(200);
+    const total = analytics.body.completion_trend.reduce((sum: number, day: { count: number }) => sum + day.count, 0);
+    expect(total).toBeGreaterThanOrEqual(1);
+  });
+
   it("searches and dashboards from live database rows", async () => {
     const search = await request(app)
       .get("/api/search")
@@ -206,5 +227,68 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
       .set("Authorization", `Bearer ${bobToken}`)
       .send({ title: "Viewer edit" });
     expect(update.status).toBe(403);
+  });
+
+  it("returns dashboard overview, activity and workload for the workspace", async () => {
+    const dashboard = await request(app)
+      .get(`/api/workspaces/${workspaceId}/dashboard`)
+      .set("Authorization", `Bearer ${aliceToken}`);
+    expect(dashboard.status).toBe(200);
+    expect(dashboard.body.overview).toHaveProperty("avg_cycle_days");
+    expect(dashboard.body.overview).toHaveProperty("at_risk_projects");
+    expect(Array.isArray(dashboard.body.activity.hourly)).toBe(true);
+    expect(dashboard.body.activity.member_count).toBeGreaterThanOrEqual(1);
+    const names = dashboard.body.workload.map((row: { display_name: string }) => row.display_name);
+    expect(names).toContain("Alice");
+
+    // Bob joined this workspace when he was added to a project, so use a brand-new user.
+    const carol = await request(app).post("/api/register").send({
+      email: `carol-${stamp}@taskflow.test`,
+      password,
+      name: "Carol",
+    });
+    expect(carol.status).toBe(201);
+    const outsider = await request(app)
+      .get(`/api/workspaces/${workspaceId}/dashboard`)
+      .set("Authorization", `Bearer ${carol.body.token}`);
+    expect(outsider.status).toBe(404);
+  });
+
+  it("rejects weak passwords at sign-up", async () => {
+    const weak = await request(app).post("/api/register").send({
+      email: `weak-${stamp}@taskflow.test`,
+      password: "onlyletters",
+      name: "Weak",
+    });
+    expect(weak.status).toBe(400);
+    expect(weak.body.error).toMatch(/letter and one number/);
+  });
+
+  it("revokes every session when signing out everywhere", async () => {
+    const second = await request(app).post("/api/login").send({ email: aliceEmail, password, remember: true });
+    expect(second.status).toBe(200);
+    expect(second.body.expires_in).toBe(30 * 24 * 60 * 60);
+    expect(second.body.user.email).toBe(aliceEmail);
+
+    const out = await request(app).post("/api/logout-all").set("Authorization", `Bearer ${second.body.token}`);
+    expect(out.status).toBe(200);
+    const stale = await request(app).get("/api/me").set("Authorization", `Bearer ${aliceToken}`);
+    expect(stale.status).toBe(401);
+
+    const fresh = await request(app).post("/api/login").send({ email: aliceEmail, password });
+    expect(fresh.status).toBe(200);
+    aliceToken = fresh.body.token;
+    const me = await request(app).get("/api/me").set("Authorization", `Bearer ${aliceToken}`);
+    expect(me.status).toBe(200);
+  });
+
+  it("locks an account after repeated failed sign-ins", async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const failed = await request(app).post("/api/login").send({ email: bobEmail, password: "wrong-password1" });
+      expect(failed.status).toBe(401);
+    }
+    const locked = await request(app).post("/api/login").send({ email: bobEmail, password });
+    expect(locked.status).toBe(429);
+    expect(locked.body.error).toMatch(/Too many failed sign-in attempts/);
   });
 });
