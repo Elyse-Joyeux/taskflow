@@ -1,11 +1,25 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
+export type SessionUser = { id: string; name: string; email?: string; job_title?: string };
+export type AuthResult = {
+  token: string;
+  expires_in?: number;
+  user: SessionUser;
+  workspace?: { id: string; name: string };
+};
+
+const PUBLIC_ROUTES = ["/", "/login", "/signup", "/forgot-password", "/reset-password"];
+
 export function getToken() {
   return typeof window === "undefined" ? null : localStorage.getItem("t");
 }
 
 export function getName() {
   return typeof window === "undefined" ? null : localStorage.getItem("name");
+}
+
+export function getEmail() {
+  return typeof window === "undefined" ? null : localStorage.getItem("email");
 }
 
 export function getWorkspaceId() {
@@ -18,14 +32,44 @@ export function setWorkspaceId(id: string) {
   window.dispatchEvent(new CustomEvent("workspace-changed", { detail: id }));
 }
 
+// The cookie is only a hint for proxy.ts. The API still checks the token on every request.
+export function saveSession(result: AuthResult) {
+  localStorage.setItem("t", result.token);
+  localStorage.setItem("name", result.user.name);
+  localStorage.setItem("uid", result.user.id);
+  if (result.user.email) localStorage.setItem("email", result.user.email);
+  const maxAge = result.expires_in ?? 12 * 60 * 60;
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `tf_session=1; path=/; max-age=${maxAge}; SameSite=Lax${secure}`;
+  if (result.workspace?.id) setWorkspaceId(result.workspace.id);
+}
+
+export function updateStoredProfile(profile: { display_name?: string; email?: string; token?: string }) {
+  if (profile.display_name) localStorage.setItem("name", profile.display_name);
+  if (profile.email) localStorage.setItem("email", profile.email);
+  if (profile.token) localStorage.setItem("t", profile.token);
+  window.dispatchEvent(new Event("profile-changed"));
+}
+
 export function clearSession() {
   if (typeof window === "undefined") return;
-  localStorage.removeItem("t");
-  localStorage.removeItem("name");
-  localStorage.removeItem("uid");
-  localStorage.removeItem("wid");
-  // Clear the session cookie used by middleware
+  for (const key of ["t", "name", "uid", "wid", "email"]) localStorage.removeItem(key);
+  // Clear the session cookie used by the route proxy
   document.cookie = "tf_session=; path=/; max-age=0; SameSite=Lax";
+}
+
+// Only allow same-site relative paths, so ?next= can't send someone to another site.
+export function safeNextPath(value: string | null | undefined, fallback = "/dashboard") {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return fallback;
+  return value;
+}
+
+function handleExpiredSession() {
+  clearSession();
+  const { pathname, search } = window.location;
+  if (PUBLIC_ROUTES.includes(pathname)) return;
+  const next = encodeURIComponent(pathname + search);
+  window.location.assign(`/login?expired=1&next=${next}`);
 }
 
 export async function api<T = unknown>(
@@ -44,11 +88,13 @@ export async function api<T = unknown>(
     response = await fetch(`${API_URL}${path}`, { ...options, headers });
   } catch {
     throw new Error(
-      `Can’t reach Taskflow’s API at ${API_URL}. Make sure the backend is running and try again.`,
+      `Can’t reach TaskFlow’s API at ${API_URL}. Make sure the backend is running and try again.`,
     );
   }
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    // A rejected token means the session expired or was revoked elsewhere.
+    if (response.status === 401 && token && typeof window !== "undefined") handleExpiredSession();
     const message =
       data && typeof data === "object" && "error" in data
         ? String(data.error)
@@ -56,4 +102,18 @@ export async function api<T = unknown>(
     throw new Error(message);
   }
   return data as T;
+}
+
+export async function downloadFile(path: string, filename: string) {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(`${API_URL}${path}`, { headers });
+  if (!response.ok) throw new Error(`Download failed (${response.status})`);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
 }
