@@ -5,7 +5,7 @@ import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
-  description: "The agreement between you and TaskFlow for using the app.",
+  description: "The agreement between you and Braidwork for using the app.",
 };
 
 const TOC = [
@@ -32,7 +32,7 @@ const TOC = [
 export default function TermsPage() {
   const law = site.jurisdiction
     ? `the laws of ${site.jurisdiction}, and the courts there have jurisdiction over any dispute`
-    : "the laws of the place where the operator of TaskFlow is established";
+    : "the laws of the place where the operator of Braidwork is established";
 
   return (
     <LegalPage
@@ -42,19 +42,19 @@ export default function TermsPage() {
       toc={TOC}
       lede={
         <>
-          These terms are the agreement between you and {site.operator} for using TaskFlow. We have tried to keep them
-          readable. By creating an account or using TaskFlow, you agree to them, so please read them.
+          These terms are the agreement between you and {site.operator} for using Braidwork. We have tried to keep them
+          readable. By creating an account or using Braidwork, you agree to them, so please read them.
         </>
       }
     >
       <section id="about">
         <h2>1. About these terms</h2>
         <p>
-          TaskFlow is a web app for planning and tracking work: projects, boards, tasks, calendars and the people doing
-          them. These terms cover the TaskFlow website, the app and its API (together, the &ldquo;Service&rdquo;).
+          Braidwork is a web app for planning and tracking work: projects, boards, tasks, calendars and the people doing
+          them. These terms cover the Braidwork website, the app and its API (together, the &ldquo;Service&rdquo;).
         </p>
         <p>
-          If you use TaskFlow for a company or other organization, you are agreeing to these terms for that organization
+          If you use Braidwork for a company or other organization, you are agreeing to these terms for that organization
           and confirming you are allowed to. In that case, &ldquo;you&rdquo; includes the organization.
         </p>
         <p>
@@ -90,7 +90,7 @@ export default function TermsPage() {
       <section id="workspaces">
         <h2>3. Workspaces and roles</h2>
         <p>
-          Everything in TaskFlow lives in a workspace. The person who creates a workspace is its owner. Owners and admins
+          Everything in Braidwork lives in a workspace. The person who creates a workspace is its owner. Owners and admins
           can invite and remove members, change roles, and create or archive projects.
         </p>
         <p>
@@ -107,7 +107,7 @@ export default function TermsPage() {
       <section id="content">
         <h2>4. Your content</h2>
         <p>
-          &ldquo;Your content&rdquo; means everything you or your workspace put into TaskFlow: projects, tasks, comments,
+          &ldquo;Your content&rdquo; means everything you or your workspace put into Braidwork: projects, tasks, comments,
           attachments, names and so on. You keep every right you have in it.
         </p>
         <p>
@@ -130,7 +130,7 @@ export default function TermsPage() {
 
       <section id="acceptable-use">
         <h2>5. Acceptable use</h2>
-        <p>Don&rsquo;t use TaskFlow to:</p>
+        <p>Don&rsquo;t use Braidwork to:</p>
         <ul>
           <li>break the law, or help someone else break it;</li>
           <li>harass, threaten or abuse anyone, or share content that sexualizes minors;</li>
@@ -154,7 +154,7 @@ export default function TermsPage() {
       <section id="price">
         <h2>6. Price and paid plans</h2>
         <p>
-          TaskFlow is free to use right now. If we introduce paid plans, we will tell you at least 30 days in advance, and
+          Braidwork is free to use right now. If we introduce paid plans, we will tell you at least 30 days in advance, and
           you will never be charged unless you choose a plan and give us payment details. Any paid plan will come with its
           own pricing and billing terms, shown before you buy.
         </p>
@@ -163,7 +163,7 @@ export default function TermsPage() {
       <section id="other-services">
         <h2>7. Other services</h2>
         <p>
-          TaskFlow may link to, or work with, services run by other companies. Those services have their own terms and
+          Braidwork may link to, or work with, services run by other companies. Those services have their own terms and
           privacy policies, and we are not responsible for them.
         </p>
         <p>
@@ -175,11 +175,11 @@ export default function TermsPage() {
       <section id="changes-to-service">
         <h2>8. Changes to the Service</h2>
         <p>
-          We keep working on TaskFlow, so features will change. We may add, change or remove features. If we remove
+          We keep working on Braidwork, so features will change. We may add, change or remove features. If we remove
           something significant that you rely on, we will give you reasonable notice when we can.
         </p>
         <p>
-          We aim to keep TaskFlow available all the time, but we can&rsquo;t promise it will never be interrupted or have
+          We aim to keep Braidwork available all the time, but we can&rsquo;t promise it will never be interrupted or have
           errors. When we need planned maintenance, we schedule it for quiet hours where possible. Features marked beta or
           preview may be less reliable and may change or go away.
         </p>
@@ -196,7 +196,7 @@ export default function TermsPage() {
       <section id="our-rights">
         <h2>10. Our rights</h2>
         <p>
-          The TaskFlow software, design, name and logo belong to us or our licensors. These terms don&rsquo;t give you any
+          The Braidwork software, design, name and logo belong to us or our licensors. These terms don&rsquo;t give you any
           right to use them, other than to use the Service as intended. Please don&rsquo;t remove copyright or other
           notices.
         </p>
@@ -205,7 +205,7 @@ export default function TermsPage() {
       <section id="ending">
         <h2>11. Suspension and closing your account</h2>
         <p>
-          You can stop using TaskFlow at any time and delete your account yourself in Settings. If you own a workspace that
+          You can stop using Braidwork at any time and delete your account yourself in Settings. If you own a workspace that
           other people use, make someone else the owner on the Team page first. Workspaces you own alone, and projects no one
           else is in, are deleted with your account. Tasks and comments you added to shared projects stay for your team
           without your name. If you can&rsquo;t sign in, <Link href="/concerns?category=account">send a request</Link> from
@@ -227,7 +227,7 @@ export default function TermsPage() {
           purpose and non-infringement.
         </p>
         <p>
-          TaskFlow helps you organize work, but you are responsible for the decisions you make with it. Don&rsquo;t rely
+          Braidwork helps you organize work, but you are responsible for the decisions you make with it. Don&rsquo;t rely
           on it as your only record of anything important; export copies of what matters. Some places don&rsquo;t allow
           these exclusions, so some of them may not apply to you.
         </p>
@@ -252,9 +252,9 @@ export default function TermsPage() {
       <section id="indemnity">
         <h2>14. Indemnity</h2>
         <p>
-          If you use TaskFlow for a business, you will defend and indemnify us against claims by third parties that come
+          If you use Braidwork for a business, you will defend and indemnify us against claims by third parties that come
           from your content, from your use of the Service in breach of these terms, or from your breaking the law, including
-          reasonable legal fees. This section does not apply to you if you use TaskFlow only as a consumer.
+          reasonable legal fees. This section does not apply to you if you use Braidwork only as a consumer.
         </p>
       </section>
 
@@ -266,7 +266,7 @@ export default function TermsPage() {
           we keep a record of which version you agreed to and when.
         </p>
         <p>
-          When the terms change, TaskFlow asks you to read and accept the new version the next time you open the app. If you
+          When the terms change, Braidwork asks you to read and accept the new version the next time you open the app. If you
           don&rsquo;t agree, you can download your data, sign out and delete your account.
         </p>
       </section>

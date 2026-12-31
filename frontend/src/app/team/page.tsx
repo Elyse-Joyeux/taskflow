@@ -276,7 +276,7 @@ function InviteDialog({ workspace, onClose, onAdded }: { workspace: Workspace; o
       onAdded();
     } catch (err) {
       const message = (err as Error).message;
-      // Not a TaskFlow user yet: fall back to an emailed invitation.
+      // Not a Braidwork user yet: fall back to an emailed invitation.
       if (/no user/i.test(message)) {
         setBusy("email");
         try {

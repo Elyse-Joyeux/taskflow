@@ -41,7 +41,7 @@ export default function AuthLayout({
         </div>
 
         <p className="auth-legal">
-          © {new Date().getFullYear()} TaskFlow · <Link href="/terms">Terms</Link> · <Link href="/privacy">Privacy</Link> · <Link href="/concerns">Report a concern</Link>
+          © {new Date().getFullYear()} Braidwork · <Link href="/terms">Terms</Link> · <Link href="/privacy">Privacy</Link> · <Link href="/concerns">Report a concern</Link>
         </p>
       </main>
 

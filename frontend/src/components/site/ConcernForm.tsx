@@ -31,8 +31,8 @@ const CATEGORIES = [
     key: "copyright",
     icon: Copyright,
     title: "Copyright or trademark",
-    text: "Content in TaskFlow that uses your work or brand without permission.",
-    placeholder: "Describe the original work, where it appears in TaskFlow, and your relationship to the owner.",
+    text: "Content in Braidwork that uses your work or brand without permission.",
+    placeholder: "Describe the original work, where it appears in Braidwork, and your relationship to the owner.",
   },
   {
     key: "account",
@@ -130,7 +130,7 @@ export default function ConcernForm() {
         <div className="concern-done-actions">
           <button type="button" className="button button-secondary" onClick={startOver}>Send another report</button>
           <Link href={signedIn ? "/dashboard" : "/"} className="button button-primary">
-            {signedIn ? "Back to TaskFlow" : "Back to home"}
+            {signedIn ? "Back to Braidwork" : "Back to home"}
           </Link>
         </div>
       </div>

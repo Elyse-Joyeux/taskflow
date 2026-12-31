@@ -6,7 +6,7 @@ import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Report a concern",
-  description: "Report abuse, a security problem, a privacy request or anything else about TaskFlow.",
+  description: "Report abuse, a security problem, a privacy request or anything else about Braidwork.",
 };
 
 export default function ConcernsPage() {
@@ -15,7 +15,7 @@ export default function ConcernsPage() {
       <header className="lp-container legal-head">
         <h1>Report a concern</h1>
         <p className="legal-lede">
-          Tell us about abuse, a security problem, a privacy request or anything else that worries you about TaskFlow.
+          Tell us about abuse, a security problem, a privacy request or anything else that worries you about Braidwork.
           You don&rsquo;t need an account to send a report, and every report is read by a person.
         </p>
       </header>
@@ -63,7 +63,7 @@ export default function ConcernsPage() {
                   You can also email <a href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a>.{" "}
                 </>
               ) : null}
-              Looking for help with how TaskFlow works? The <Link href="/#faq">FAQ</Link> covers the common questions, and
+              Looking for help with how Braidwork works? The <Link href="/#faq">FAQ</Link> covers the common questions, and
               signed-in members can open Help &amp; Support from the sidebar.
             </p>
             <p>

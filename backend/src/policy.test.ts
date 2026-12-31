@@ -22,6 +22,6 @@ describe("ageProblem", () => {
   });
 
   it("flags children as under age", () => {
-    expect(ageProblem("2015-06-01", today)).toEqual({ error: `You need to be ${MIN_AGE} or older to use TaskFlow.`, underAge: true });
+    expect(ageProblem("2015-06-01", today)).toEqual({ error: `You need to be ${MIN_AGE} or older to use Braidwork.`, underAge: true });
   });
 });

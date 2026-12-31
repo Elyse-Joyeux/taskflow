@@ -225,7 +225,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const isActive = (item: NavItem) => (item.match ? item.match(pathname) : pathname === item.href);
-  const section = PAGE_TITLES[pathname] ?? [...MENU, ...GENERAL].find(isActive)?.label ?? "TaskFlow";
+  const section = PAGE_TITLES[pathname] ?? [...MENU, ...GENERAL].find(isActive)?.label ?? "Braidwork";
   const inProject = pathname.startsWith("/projects/");
 
   const renderLink = (item: NavItem) => {

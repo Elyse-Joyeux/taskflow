@@ -12,7 +12,7 @@ export default function AppToaster() {
       closeButton
       theme={resolvedTheme}
       toastOptions={{
-        className: "tf-toast",
+        className: "bw-toast",
       }}
     />
   );

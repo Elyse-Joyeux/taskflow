@@ -15,7 +15,7 @@ const GUEST_ONLY_PATHS = new Set(["/login", "/signup"]);
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  const hasSession = Boolean(request.cookies.get("tf_session")?.value);
+  const hasSession = Boolean(request.cookies.get("bw_session")?.value);
 
   if (PUBLIC_PATHS.has(pathname)) {
     // Keep invite links working: they need the auth form even when signed in.

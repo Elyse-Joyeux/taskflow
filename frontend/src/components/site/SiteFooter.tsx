@@ -46,7 +46,7 @@ export default function SiteFooter() {
         ))}
       </div>
       <div className="lp-container lp-footer-bottom">
-        <span>© {new Date().getFullYear()} TaskFlow</span>
+        <span>© {new Date().getFullYear()} Braidwork</span>
         <span>
           <Link href="/terms">Terms</Link> · <Link href="/privacy">Privacy</Link> · <Link href="/concerns?category=security">Security</Link>
         </span>

@@ -22,6 +22,6 @@ export function ageProblem(value: unknown, today = new Date()): AgeProblem | nul
   const beforeBirthday = now.getUTCMonth() < month - 1 || (now.getUTCMonth() === month - 1 && now.getUTCDate() < day);
   if (beforeBirthday) age -= 1;
   if (age > 120) return { error: "Enter a real date of birth", underAge: false };
-  if (age < MIN_AGE) return { error: `You need to be ${MIN_AGE} or older to use TaskFlow.`, underAge: true };
+  if (age < MIN_AGE) return { error: `You need to be ${MIN_AGE} or older to use Braidwork.`, underAge: true };
   return null;
 }

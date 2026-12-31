@@ -32,7 +32,7 @@ export default function TermsGate({
 
   async function download() {
     try {
-      await downloadFile("/api/me/export", `taskflow-data-${new Date().toISOString().slice(0, 10)}.json`);
+      await downloadFile("/api/me/export", `braidwork-data-${new Date().toISOString().slice(0, 10)}.json`);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -91,7 +91,7 @@ export default function TermsGate({
         {underAge ? (
           <div id="terms-gate-body" className="terms-gate-body">
             <p>
-              TaskFlow is for people aged {MIN_AGE} and older, so under our <Link href="/terms#account">Terms of Service</Link> we
+              Braidwork is for people aged {MIN_AGE} and older, so under our <Link href="/terms#account">Terms of Service</Link> we
               can’t keep this account open. You’ve been signed out.
             </p>
             <p>
@@ -108,12 +108,12 @@ export default function TermsGate({
               <p>
                 We updated the <Link href="/terms" target="_blank">Terms of Service</Link> and{" "}
                 <Link href="/privacy" target="_blank">Privacy Policy</Link> on {site.termsUpdated}. Please read them and agree to keep
-                using TaskFlow.
+                using Braidwork.
               </p>
             )}
             {needsAge && (
               <>
-                <p>{needsTerms ? "We also need" : "We need"} your date of birth to confirm you meet the minimum age for TaskFlow.</p>
+                <p>{needsTerms ? "We also need" : "We need"} your date of birth to confirm you meet the minimum age for Braidwork.</p>
                 <BirthDateField id="gate-dob" value={birthDate} onChange={setBirthDate} />
               </>
             )}

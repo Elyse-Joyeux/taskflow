@@ -105,7 +105,7 @@ export default function SettingsPage() {
   async function downloadData() {
     setBusy("export");
     try {
-      await downloadFile("/api/me/export", `taskflow-data-${new Date().toISOString().slice(0, 10)}.json`);
+      await downloadFile("/api/me/export", `braidwork-data-${new Date().toISOString().slice(0, 10)}.json`);
       toast.success("Your data was downloaded");
     } catch (e) {
       toast.error((e as Error).message);
@@ -163,7 +163,7 @@ export default function SettingsPage() {
                 <span className="panel-icon"><UserRound size={18} aria-hidden="true" /></span>
                 <div>
                   <h2 className="panel-title">Personal details</h2>
-                  <p className="panel-sub">How teammates see you across TaskFlow.</p>
+                  <p className="panel-sub">How teammates see you across Braidwork.</p>
                 </div>
               </div>
             </div>
