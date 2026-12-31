@@ -52,13 +52,14 @@ use, expire after 30 minutes, and OTP attempts are limited.
 
 ## Local demo workspace
 
-The repository includes an idempotent demo seed with two sample teammates,
-two projects, realistic tasks in several workflow states, task descriptions,
+The repository includes an idempotent demo seed with four sample teammates,
+three projects, realistic tasks in several workflow states, task descriptions,
 assignees, checklists, comments, activity, notifications, and a community
 update. The demo accounts are intended for a local presentation only:
 
 - `demo@taskflow.local` / `TaskflowDemo2026!`
-- `alex@taskflow.local` / `TaskflowDemo2026!`
+- `alex@taskflow.local`, `sam@taskflow.local` and `dana@taskflow.local` use the
+  same password
 
 Create an empty local PostgreSQL database named `taskflow_demo`, copy
 `backend/.env.demo.example` to `backend/.env.demo`, then set the local
