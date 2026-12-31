@@ -20,9 +20,12 @@ if (!/^postgres(?:ql)?:$/.test(dbUrl.protocol) || !["localhost", "127.0.0.1", ":
 
 const DEMO_PASSWORD = "TaskflowDemo2026!";
 const accounts = [
-  { email: "demo@taskflow.local", name: "Jordan Lee" },
-  { email: "alex@taskflow.local", name: "Alex Morgan" },
+  { key: "jordan", email: "demo@taskflow.local", name: "Jordan Lee", title: "Product lead" },
+  { key: "alex", email: "alex@taskflow.local", name: "Alex Morgan", title: "Frontend developer" },
+  { key: "sam", email: "sam@taskflow.local", name: "Sam Rivera", title: "Backend developer" },
+  { key: "dana", email: "dana@taskflow.local", name: "Dana Brooks", title: "Designer" },
 ] as const;
+type Person = (typeof accounts)[number]["key"];
 
 const pool = new Pool({ connectionString, ssl: false });
 const today = new Date();
@@ -31,13 +34,13 @@ const dateAt = (offset: number) => {
   return value.toISOString().slice(0, 10);
 };
 
-async function getUser(email: string, name: string) {
+async function getUser(email: string, name: string, title: string) {
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
   const result = await pool.query<{ id: string }>(
-    `INSERT INTO users(email, display_name, password_hash) VALUES($1,$2,$3)
-     ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name, password_hash=EXCLUDED.password_hash
+    `INSERT INTO users(email, display_name, password_hash, job_title) VALUES($1,$2,$3,$4)
+     ON CONFLICT(email) DO UPDATE SET display_name=EXCLUDED.display_name, password_hash=EXCLUDED.password_hash, job_title=EXCLUDED.job_title
      RETURNING id`,
-    [email, name, passwordHash],
+    [email, name, passwordHash, title],
   );
   return result.rows[0].id;
 }
@@ -69,7 +72,8 @@ async function getProject(workspaceId: string, ownerId: string, name: string, de
      VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
     [workspaceId, ownerId, name, description, dateAt(-7), dateAt(30)],
   )).rows[0].id;
-  for (const [userId, role] of [[ownerId, "owner"], [teammateId, "member"]] as const) {
+  const members = Object.values(people).filter((id) => id !== ownerId).map((id) => [id, "member"] as const);
+  for (const [userId, role] of [[ownerId, "owner"] as const, ...members]) {
     await pool.query(
       "INSERT INTO project_members(project_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT(project_id,user_id) DO UPDATE SET role=EXCLUDED.role",
       [projectId, userId, role],
@@ -79,10 +83,11 @@ async function getProject(workspaceId: string, ownerId: string, name: string, de
 }
 
 let teammateId = "";
+const people = {} as Record<Person, string>;
 
 async function getTask(projectId: string, ownerId: string, assigneeId: string, item: {
   title: string; description: string; status: TaskStatus; priority: string;
-  tags: string[]; dueIn: number; hours: number;
+  tags: string[]; dueIn: number; hours: number; who: Person;
 }) {
   const existing = await pool.query<{ id: string; status: TaskStatus }>(
     "SELECT id,status FROM tasks WHERE project_id=$1 AND title=$2 ORDER BY created_at LIMIT 1",
@@ -132,6 +137,10 @@ async function getTask(projectId: string, ownerId: string, assigneeId: string, i
     await pool.query("UPDATE tasks SET status=$2,updated_at=now() WHERE id=$1", [taskId, next]);
     current = next;
   }
+  // Give finished tasks a few days of history so cycle time on the dashboard isn't zero.
+  if (item.status === "done") {
+    await pool.query("UPDATE tasks SET created_at=now() - make_interval(days => $2) WHERE id=$1", [taskId, item.hours + 1]);
+  }
   return taskId;
 }
 
@@ -176,7 +185,7 @@ async function seedProject(workspaceId: string, ownerId: string, project: {
   const projectId = await getProject(workspaceId, ownerId, project.name, project.description);
   const createdTasks: { id: string; title: string }[] = [];
   for (const [index, task] of project.tasks.entries()) {
-    const assigneeId = index % 2 === 0 ? ownerId : teammateId;
+    const assigneeId = people[task.who];
     const taskId = await getTask(projectId, ownerId, assigneeId, task);
     createdTasks.push({ id: taskId, title: task.title });
     if (index === 0) {
@@ -186,7 +195,7 @@ async function seedProject(workspaceId: string, ownerId: string, project: {
       await addComment(taskId, teammateId, "I added the latest research notes. The main themes are ready for review.");
     }
     if (index === 1) await addComment(taskId, ownerId, "Alex, could you share feedback before the next team check-in?");
-    await addActivity(projectId, taskId, assigneeId, "task.status_changed", { title: task.title, status: task.status });
+    await addActivity(projectId, taskId, assigneeId, "task.status_changed", { title: task.title, changes: { status: task.status } });
   }
 
   const postBody = `A quick update from the ${project.name} team: we've added clear owners and review points, and the latest work is ready for everyone to follow along.`;
@@ -211,33 +220,49 @@ async function seedProject(workspaceId: string, ownerId: string, project: {
 async function main() {
   try {
     await applyMigrations(pool, path.resolve(process.cwd(), "migrations"));
-    const [ownerId, memberId] = await Promise.all(accounts.map((account) => getUser(account.email, account.name)));
-    teammateId = memberId;
+    for (const account of accounts) people[account.key] = await getUser(account.email, account.name, account.title);
+    const ownerId = people.jordan;
+    teammateId = people.alex;
     const workspaceId = await getWorkspace(ownerId);
-    await pool.query(
-      "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member') ON CONFLICT(workspace_id,user_id) DO UPDATE SET role='member'",
-      [workspaceId, memberId],
-    );
+    for (const id of Object.values(people)) {
+      if (id === ownerId) continue;
+      await pool.query(
+        "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member') ON CONFLICT(workspace_id,user_id) DO UPDATE SET role='member'",
+        [workspaceId, id],
+      );
+    }
 
     const projects = await Promise.all([
       seedProject(workspaceId, ownerId, {
         name: "Website Refresh",
         description: "A collaborative redesign focused on a clearer customer journey and accessible, responsive pages.",
         tasks: [
-          { title: "Audit the current customer journey", description: "Review the main paths through the site and note points where people lose momentum.", status: "done", priority: "high", tags: ["research", "website"], dueIn: -2, hours: 3 },
-          { title: "Map a simpler onboarding flow", description: "Turn the research into a small, easy-to-follow first visit experience.", status: "in_review", priority: "high", tags: ["planning", "ux"], dueIn: 2, hours: 5 },
-          { title: "Design the first-run checklist", description: "Create reusable onboarding steps for new customers and workspace owners.", status: "in_progress", priority: "medium", tags: ["design", "onboarding"], dueIn: 5, hours: 4 },
-          { title: "Review accessibility and keyboard states", description: "Check focus order, contrast, labels, and keyboard-only interaction on key pages.", status: "todo", priority: "urgent", tags: ["accessibility", "qa"], dueIn: 3, hours: 3 },
-          { title: "Publish launch-ready copy", description: "Prepare final page copy and confirm links and calls to action before release.", status: "backlog", priority: "low", tags: ["content"], dueIn: 12, hours: 2 },
+          { title: "Audit the current customer journey", description: "Review the main paths through the site and note points where people lose momentum.", status: "done", priority: "high", tags: ["research", "website"], dueIn: -2, hours: 3, who: "dana" },
+          { title: "Map a simpler onboarding flow", description: "Turn the research into a small, easy-to-follow first visit experience.", status: "in_review", priority: "high", tags: ["planning", "ux"], dueIn: 2, hours: 5, who: "dana" },
+          { title: "Design the first-run checklist", description: "Create reusable onboarding steps for new customers and workspace owners.", status: "in_progress", priority: "medium", tags: ["design", "onboarding"], dueIn: 5, hours: 4, who: "alex" },
+          { title: "Review accessibility and keyboard states", description: "Check focus order, contrast, labels, and keyboard-only interaction on key pages.", status: "todo", priority: "urgent", tags: ["accessibility", "qa"], dueIn: 3, hours: 3, who: "alex" },
+          { title: "Publish launch-ready copy", description: "Prepare final page copy and confirm links and calls to action before release.", status: "backlog", priority: "low", tags: ["content"], dueIn: 12, hours: 2, who: "jordan" },
         ],
       }),
       seedProject(workspaceId, ownerId, {
         name: "Product Launch",
         description: "Prepare a coordinated beta launch with a dependable onboarding and support experience.",
         tasks: [
-          { title: "Confirm the beta cohort", description: "Agree on the first group of teams and record the criteria for joining.", status: "done", priority: "medium", tags: ["launch", "planning"], dueIn: -1, hours: 2 },
-          { title: "Prepare launch notes", description: "Write a concise introduction to the release and the features available in beta.", status: "in_progress", priority: "high", tags: ["content", "launch"], dueIn: 4, hours: 3 },
-          { title: "Test invitation and notification flows", description: "Verify workspace invitations, email links, and the in-app notification experience.", status: "todo", priority: "urgent", tags: ["testing", "email"], dueIn: 2, hours: 4 },
+          { title: "Confirm the beta cohort", description: "Agree on the first group of teams and record the criteria for joining.", status: "done", priority: "medium", tags: ["launch", "planning"], dueIn: -1, hours: 2, who: "jordan" },
+          { title: "Prepare launch notes", description: "Write a concise introduction to the release and the features available in beta.", status: "in_progress", priority: "high", tags: ["content", "launch"], dueIn: 4, hours: 3, who: "jordan" },
+          { title: "Test invitation and notification flows", description: "Verify workspace invitations, email links, and the in-app notification experience.", status: "todo", priority: "urgent", tags: ["testing", "email"], dueIn: 2, hours: 4, who: "sam" },
+          { title: "Set up the beta feedback form", description: "One short form linked from the app menu. Answers go to the launch channel.", status: "in_progress", priority: "medium", tags: ["launch"], dueIn: 6, hours: 2, who: "dana" },
+        ],
+      }),
+      seedProject(workspaceId, ownerId, {
+        name: "API Hardening",
+        description: "Rate limits, better error messages and a cleanup of slow queries before the beta opens up.",
+        tasks: [
+          { title: "Rate limit the public endpoints", description: "Per-IP limits on sign-in, sign-up and password reset. Return Retry-After.", status: "in_progress", priority: "high", tags: ["security", "api"], dueIn: -2, hours: 4, who: "sam" },
+          { title: "Index the activity feed query", description: "The project activity page does a sequential scan once a project has a few thousand events.", status: "blocked", priority: "high", tags: ["performance"], dueIn: -1, hours: 2, who: "sam" },
+          { title: "Consistent error format", description: "Every 4xx should return { error } with a sentence a person can act on.", status: "todo", priority: "medium", tags: ["api"], dueIn: 8, hours: 3, who: "sam" },
+          { title: "Fix date picker on Safari", description: "Due dates entered in Safari save one day early for people east of UTC.", status: "in_review", priority: "high", tags: ["bug", "frontend"], dueIn: 1, hours: 2, who: "alex" },
+          { title: "Write the upgrade notes", description: "What changes for existing workspaces, in plain language.", status: "backlog", priority: "low", tags: ["content"], dueIn: 14, hours: 1, who: "jordan" },
         ],
       }),
     ]);
@@ -246,7 +271,7 @@ async function main() {
     console.log(`Workspace: Taskflow Demo Team | Projects: ${projects.length} | Tasks: ${projects.reduce((sum, p) => sum + p.taskCount, 0)}`);
     console.log("Demo account: demo@taskflow.local");
     console.log(`Demo password: ${DEMO_PASSWORD}`);
-    console.log("Teammate account: alex@taskflow.local (same password)");
+    console.log("Teammates: alex@, sam@ and dana@taskflow.local (same password)");
   } finally {
     await pool.end();
   }

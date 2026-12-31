@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CalendarCheck, CircleCheck, Download, ListChecks, TriangleAlert } from "lucide-react";
 import AppShell from "@/components/AppShell";
-import { api, getToken, getWorkspaceId, setWorkspaceId } from "@/lib/api";
+import { api, downloadFile, getToken, getWorkspaceId, setWorkspaceId } from "@/lib/api";
 
 type Trend   = { day: string; count: number };
 type Workload = { id: string; display_name: string; open_tasks: number };
@@ -61,11 +62,10 @@ export default function AnalyticsPage() {
   return (
     <AppShell>
       <div className="wrap dashboard-wrap" id="main">
-        <div className="workspace-intro">
+        <div className="page-head">
           <div>
-            <span className="workspace-overline">REPORTING</span>
             <h1>Analytics</h1>
-            <p>Trends, workload, and delivery metrics — all from real data.</p>
+            <p>Completions, workload and on-time delivery for the selected period.</p>
           </div>
           <div className="analytics-controls">
             <label className="board-filter">
@@ -74,58 +74,47 @@ export default function AnalyticsPage() {
                 {DAYS_OPTIONS.map((d) => <option key={d} value={d}>Last {d} days</option>)}
               </select>
             </label>
-            <a
-              className="button button-quiet"
-              href={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"}/api/workspaces/${getWorkspaceId() ?? ""}/export/tasks.csv`}
-              download
-              onClick={(e) => {
-                // attach bearer token via fetch
-                e.preventDefault();
-                const token = typeof window !== "undefined" ? localStorage.getItem("t") : null;
-                const wid   = getWorkspaceId();
-                fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000"}/api/workspaces/${wid}/export/tasks.csv`, {
-                  headers: token ? { Authorization: `Bearer ${token}` } : {},
-                }).then((r) => r.blob()).then((blob) => {
-                  const url = URL.createObjectURL(blob);
-                  Object.assign(document.createElement("a"), { href: url, download: "taskflow-tasks.csv" }).click();
-                  URL.revokeObjectURL(url);
-                }).catch(() => setError("Export failed"));
+            <button
+              type="button"
+              className="button button-secondary button-sm"
+              onClick={() => {
+                downloadFile(`/api/workspaces/${getWorkspaceId() ?? ""}/export/tasks.csv`, "taskflow-tasks.csv").catch(() => setError("Export failed"));
               }}
             >
-              ↓ Export CSV
-            </a>
+              <Download size={15} aria-hidden="true" /> Export CSV
+            </button>
           </div>
         </div>
 
         {error   && <div className="dashboard-error" role="alert"><b>{error}</b></div>}
-        {loading && <section className="dashboard-loading" role="status"><span className="dashboard-spinner"/><b>Crunching the numbers…</b></section>}
+        {loading && <section className="dashboard-loading" role="status"><span className="dashboard-spinner"/><b>Loading analytics…</b></section>}
 
         {data && (
           <>
-            {/* ── Adherence summary ── */}
+            {/* Adherence summary */}
             <section className="workspace-stats dashboard-stats">
               <div className="stat-card">
-                <span className="stat-icon">✓</span>
+                <span className="stat-icon"><CircleCheck size={18} aria-hidden="true" /></span>
                 <div><strong>{data.adherence.total_done}</strong><small>Tasks completed</small></div>
               </div>
               <div className="stat-card">
-                <span className="stat-icon">📅</span>
+                <span className="stat-icon"><CalendarCheck size={18} aria-hidden="true" /></span>
                 <div><strong>{adherPct}%</strong><small>On-time delivery</small></div>
               </div>
               <div className="stat-card">
-                <span className="stat-icon">!</span>
+                <span className="stat-icon"><TriangleAlert size={18} aria-hidden="true" /></span>
                 <div><strong>{data.adherence.overdue}</strong><small>Currently overdue</small></div>
               </div>
               <div className="stat-card">
-                <span className="stat-icon">◷</span>
+                <span className="stat-icon"><ListChecks size={18} aria-hidden="true" /></span>
                 <div><strong>{data.project_progress.reduce((s,p) => s + p.total_tasks, 0)}</strong><small>Total tasks tracked</small></div>
               </div>
             </section>
 
             <div className="dashboard-grid">
-              {/* ── Completion trend ── */}
+              {/* Completion trend */}
               <section className="settings-card">
-                <h2>Daily completions — last {days} days</h2>
+                <h2>Completed per day, last {days} days</h2>
                 {data.completion_trend.length === 0 ? (
                   <p className="mut">No completions recorded in this period.</p>
                 ) : (
@@ -140,7 +129,7 @@ export default function AnalyticsPage() {
                 )}
               </section>
 
-              {/* ── Team workload ── */}
+              {/* Team workload */}
               <section className="settings-card">
                 <h2>Team workload</h2>
                 {data.workload.length === 0 ? (
@@ -159,7 +148,7 @@ export default function AnalyticsPage() {
               </section>
             </div>
 
-            {/* ── Project progress ── */}
+            {/* Project progress */}
             <section className="settings-card">
               <h2>Project progress</h2>
               {data.project_progress.length === 0 ? (

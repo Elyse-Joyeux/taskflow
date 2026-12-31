@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { api, getToken } from "@/lib/api";
 import { STATUS_LABEL, type Priority, type Status } from "@/lib/types";
@@ -77,22 +78,20 @@ export default function CalendarPage() {
   return (
     <AppShell>
       <div className="wrap calendar-wrap" id="main">
-        <div className="workspace-intro">
+        <div className="page-head">
           <div>
-            <span className="workspace-overline">SCHEDULE</span>
             <h1>Calendar</h1>
-            <p>All tasks with start or due dates across your projects.</p>
+            <p>Every task with a start or due date, across your projects.</p>
           </div>
-          <Link className="button button-primary" href="/projects">Open projects <span>↗</span></Link>
         </div>
 
         {error && <p className="auth-error" role="alert">{error}</p>}
 
         <div className="calendar-shell">
           <div className="calendar-header">
-            <button className="cal-nav" onClick={prev} aria-label="Previous month">‹</button>
+            <button className="cal-nav" onClick={prev} aria-label="Previous month"><ChevronLeft size={18} aria-hidden="true" /></button>
             <h2>{MONTHS[month]} {year}</h2>
-            <button className="cal-nav" onClick={next} aria-label="Next month">›</button>
+            <button className="cal-nav" onClick={next} aria-label="Next month"><ChevronRight size={18} aria-hidden="true" /></button>
             <button className="button button-quiet" onClick={() => { setYear(today.getFullYear()); setMonth(today.getMonth()); setSelected(null); }}>Today</button>
           </div>
 
@@ -138,14 +137,14 @@ export default function CalendarPage() {
           </div>
         </div>
 
-        {/* ── Day detail panel ── */}
+        {/* Day detail panel */}
         {selected && selectedTasks.length > 0 && (
           <section className="cal-detail settings-card">
             <div className="task-section-heading">
               <h3>
                 {new Date(`${selected}T00:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
               </h3>
-              <button className="icon-button" onClick={() => setSelected(null)} aria-label="Close day detail">×</button>
+              <button className="icon-button" onClick={() => setSelected(null)} aria-label="Close day detail"><X size={16} aria-hidden="true" /></button>
             </div>
             {selectedTasks.map((t) => (
               <Link key={t.id} className="cal-detail-task" href={`/projects/${t.project_id}?task=${t.id}`}>

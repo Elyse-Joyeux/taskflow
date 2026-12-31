@@ -1,369 +1,307 @@
-'use client'
+"use client";
 
-import Link from 'next/link'
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { getToken } from '@/lib/api'
-import { useTheme } from '@/components/ThemeProvider'
-import BlurText from '@/components/bits/BlurText'
-import SpotlightCard from '@/components/bits/SpotlightCard'
-import ClickSpark from '@/components/bits/ClickSpark'
-import CountUp from '@/components/bits/CountUp'
-import FadeContent from '@/components/bits/FadeContent'
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowRight, Bell, CalendarDays, ChartColumn, FolderKanban, LayoutGrid, ListChecks,
+  Menu, MessagesSquare, Moon, Search, ShieldCheck, Sun, Users, Workflow, X,
+} from "lucide-react";
+import { getToken } from "@/lib/api";
+import { useTheme } from "@/components/ThemeProvider";
+import Logo, { LogoMark } from "@/components/Logo";
 
-function BrandMark({ size = 28 }: { size?: number }) {
-  return (
-    <span className="brand-mark" aria-hidden="true" style={{ width: size, height: size }}>
-      <span /><span /><span /><span />
-    </span>
-  )
-}
+const FEATURES = [
+  { icon: FolderKanban, title: "Boards and lists", text: "Six columns from Backlog to Done. Drag cards around, or switch to a sortable list." },
+  { icon: Users, title: "Team workload", text: "Open and overdue counts for each person, so you can see who is swamped." },
+  { icon: MessagesSquare, title: "Live updates", text: "Comments and card moves show up for everyone on the project without a refresh." },
+  { icon: Workflow, title: "Automations", text: "Assign, notify or move tasks when something changes. Recurring tasks too." },
+  { icon: CalendarDays, title: "Calendar and milestones", text: "Due dates on a shared calendar, and milestones that track their own progress." },
+  { icon: ShieldCheck, title: "Roles", text: "Owner, admin, member and viewer, set per workspace and per project." },
+];
+
+const FAQS = [
+  { q: "Can I invite my whole team?", a: "Yes. Send invites by email, or share a link that works once and expires after 7 days. Everyone gets a role when they join." },
+  { q: "How are accounts protected?", a: "Passwords are hashed with bcrypt and sign-ins are rate limited. After five wrong passwords an account locks for 15 minutes. Changing your password signs you out on every device." },
+  { q: "Does it work on a phone?", a: "Yes. Every page works on small screens, in light or dark mode." },
+  { q: "Can I get my data out?", a: "Any time. Tasks export to CSV from the dashboard and from Reports." },
+];
 
 export default function Home() {
-  const router = useRouter()
-  const { resolvedTheme, setTheme } = useTheme()
-  const [mounted, setMounted] = useState(false)
-  const [activeTab, setActiveTab] = useState<'board' | 'list' | 'milestones'>('board')
-  const [taskDone, setTaskDone] = useState(false)
-  const showDemo = process.env.NEXT_PUBLIC_ENABLE_DEMO === 'true'
+  const router = useRouter();
+  const { resolvedTheme, setTheme } = useTheme();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const showDemo = process.env.NEXT_PUBLIC_ENABLE_DEMO === "true";
 
   useEffect(() => {
-    setMounted(true)
-    if (getToken()) router.replace('/projects')
-  }, [router])
+    if (getToken()) router.replace("/dashboard");
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [router]);
 
   return (
-    <main className="landing" id="content">
-
-      {/* Nav */}
-      <nav className="landing-nav">
-        <Link className="brand" href="/"><BrandMark /> <span>taskflow</span></Link>
-        <div className="landing-links">
-          <a href="#features">Features</a>
-          <a href="#preview">Product tour</a>
-          <a href="#how-it-works">Why Taskflow</a>
-        </div>
-        <div className="nav-actions">
-          {mounted && (
-            <button type="button" className="landing-theme-toggle"
-              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-              aria-label="Toggle theme">
-              {resolvedTheme === 'dark' ? (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="5"/>
-                  <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
-                  <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-                  <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
-                  <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-                </svg>
-              ) : (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-                </svg>
-              )}
+    <div className="lp">
+      <header className={`lp-nav${scrolled ? " scrolled" : ""}`}>
+        <div className="lp-container lp-nav-inner">
+          <Logo />
+          <nav className={`lp-links${menuOpen ? " open" : ""}`} aria-label="Primary">
+            <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
+            <a href="#workload" onClick={() => setMenuOpen(false)}>Workload</a>
+            <a href="#faq" onClick={() => setMenuOpen(false)}>FAQ</a>
+            <Link href="/login" className="lp-links-login" onClick={() => setMenuOpen(false)}>Log in</Link>
+          </nav>
+          <div className="lp-nav-actions">
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm lp-theme"
+              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+              aria-label={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} mode`}
+            >
+              {resolvedTheme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
             </button>
-          )}
-          {showDemo && <Link className="nav-login" href="/login?demo=1">Try the demo</Link>}
-          <Link className="nav-login" href="/login">Log in</Link>
-          <ClickSpark sparkColor="var(--violet)" sparkCount={8}>
-            <Link className="button button-primary button-sm" href="/signup">
-              Get started
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>
-              </svg>
-            </Link>
-          </ClickSpark>
-        </div>
-      </nav>
-
-      {/* Hero */}
-      <section className="landing-hero" id="preview">
-        <div className="hero-copy">
-          <div className="hero-badge-pill">
-            <span className="hero-badge-dot" aria-hidden="true"/>
-            <span>Taskflow 2.0 is live</span>
-          </div>
-          <h1>
-            <BlurText text="Make room for" delay={35}/>
-            <br/>
-            <span style={{ color: 'var(--violet)' }}>
-              <BlurText text="great work." delay={55}/>
-            </span>
-          </h1>
-          <p className="hero-description">
-            The calm, high-velocity workspace to organize projects, move work
-            forward with keyboard-first ergonomics, and celebrate what your team
-            gets done.
-          </p>
-          <div className="hero-actions">
-            <ClickSpark sparkColor="var(--violet)" sparkCount={10}>
-              <Link className="button button-primary" href="/signup">
-                Start for free
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>
-                </svg>
-              </Link>
-            </ClickSpark>
-            <Link className="button button-secondary" href="/login">Sign in</Link>
-            {showDemo && (
-              <Link href="/login?demo=1" style={{ fontSize: 14, color: 'var(--violet)', fontWeight: 600 }}>
-                Explore demo →
-              </Link>
-            )}
-          </div>
-          <div className="hero-note">
-            <span className="avatar-stack" aria-hidden="true"><i>J</i><i>M</i><i>A</i></span>
-            <span>Used by product teams shipping weekly.</span>
+            <Link href="/login" className="lp-login">Log in</Link>
+            <Link href="/signup" className="button button-primary button-sm">Sign up</Link>
+            <button type="button" className="icon-btn icon-btn-sm lp-burger" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-label="Menu">
+              {menuOpen ? <X size={16} /> : <Menu size={16} />}
+            </button>
           </div>
         </div>
+      </header>
 
-        {/* Hero visual */}
-        <FadeContent duration={0.6} delay={0.15}>
-          <div className="hero-visual" aria-label="Interactive Taskflow preview">
-            <div className="visual-orbit orbit-one" aria-hidden="true"/>
-            <div className="visual-orbit orbit-two" aria-hidden="true"/>
-            <div className="board-window">
-              <div className="window-top">
-                <div className="window-dots" aria-hidden="true"><i/><i/><i/></div>
-                <span>Website refresh</span>
-                <span className="window-menu" aria-hidden="true">•••</span>
-              </div>
-              <div className="preview-layout">
-                <aside className="preview-side">
-                  <div className="preview-brand"><BrandMark size={18}/> taskflow</div>
-                  <div className="side-label">Workspace</div>
-                  <div className="side-item active">
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="3" width="6" height="18" rx="1"/><rect x="10" y="3" width="12" height="10" rx="1"/><rect x="10" y="15" width="12" height="6" rx="1"/></svg>
-                    Projects
-                  </div>
-                  <div className="side-item">
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                    My tasks
-                  </div>
-                  <div className="side-label side-label-lower">Projects</div>
-                  <div className="side-project"><i className="project-dot purple"/>Website refresh</div>
-                  <div className="side-project"><i className="project-dot green"/>Product launch</div>
-                  <div className="side-project"><i className="project-dot amber"/>Q4 planning</div>
-                </aside>
-
-                <div className="preview-main">
-                  <div className="preview-topline">
-                    <span>Projects / Website refresh</span>
-                    <span className="preview-members" aria-hidden="true"><i>J</i><i>M</i><i>A</i><b>+</b></span>
-                  </div>
-                  <div className="preview-heading">
-                    <div>
-                      <span className="preview-kicker">Active Sprint</span>
-                      <h3>Website refresh</h3>
-                    </div>
-                    <span className="preview-share">
-                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ display: 'inline', marginRight: 4 }} aria-hidden="true">
-                        <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
-                        <polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>
-                      </svg>
-                      Share
-                    </span>
-                  </div>
-
-                  <div className="preview-interactive-tabs" role="tablist">
-                    {(['board', 'list', 'milestones'] as const).map((tab) => (
-                      <button key={tab} type="button" role="tab" aria-selected={activeTab === tab}
-                        className={`preview-tab-btn${activeTab === tab ? ' active' : ''}`}
-                        onClick={() => setActiveTab(tab)}>
-                        {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                      </button>
-                    ))}
-                  </div>
-
-                  {activeTab === 'board' && (
-                    <div className="preview-columns" role="tabpanel">
-                      <div className="preview-column">
-                        <div className="preview-col-heading"><i className="project-dot purple" aria-hidden="true"/>To Do <span>3</span></div>
-                        <div className="preview-task" onClick={() => setTaskDone(!taskDone)} style={{ cursor: 'pointer' }} role="button" aria-label="Toggle task">
-                          <p>Research competitor flows</p>
-                          <div><span className="task-chip chip-purple">Research</span><i className="mini-avatar" aria-hidden="true"/></div>
-                        </div>
-                        <div className="preview-task">
-                          <p>Gather visual references</p>
-                          <div><span className="task-chip chip-blue">Design</span><i className="mini-avatar mini-1" aria-hidden="true"/></div>
-                        </div>
-                        <div className="preview-add">＋ Add task</div>
-                      </div>
-                      <div className="preview-column">
-                        <div className="preview-col-heading"><i className="project-dot blue" aria-hidden="true"/>In Progress <span>2</span></div>
-                        <div className="preview-task">
-                          <p>Homepage concepts</p>
-                          <div><span className="task-chip chip-blue">Design</span><i className="mini-avatar mini-2" aria-hidden="true"/></div>
-                        </div>
-                        <div className="preview-task">
-                          <p>Write product copy</p>
-                          <div><span className="task-chip chip-purple">Content</span><i className="mini-avatar" aria-hidden="true"/></div>
-                        </div>
-                      </div>
-                      <div className="preview-column">
-                        <div className="preview-col-heading"><i className="project-dot green" aria-hidden="true"/>Done <span>{taskDone ? 3 : 2}</span></div>
-                        {taskDone && (
-                          <div className="preview-task" style={{ borderColor: 'var(--violet)' }}>
-                            <p>Research competitor flows</p>
-                            <div><span className="task-chip chip-green">Done</span><i className="mini-avatar" aria-hidden="true"/></div>
-                          </div>
-                        )}
-                        <div className="preview-task">
-                          <p>Project brief</p>
-                          <div><span className="task-chip chip-green">Strategy</span><i className="mini-avatar mini-1" aria-hidden="true"/></div>
-                        </div>
-                        <div className="preview-task">
-                          <p>Team kickoff sync</p>
-                          <div><span className="task-chip chip-green">Planning</span><i className="mini-avatar mini-2" aria-hidden="true"/></div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {activeTab === 'list' && (
-                    <div className="preview-interactive-list" role="tabpanel">
-                      {[
-                        { label: 'Homepage concepts & wireframes', chip: 'chip-blue', status: 'In Progress', done: false },
-                        { label: 'Write new product copy', chip: 'chip-purple', status: 'In Progress', done: false },
-                        { label: 'Project brief & scope', chip: 'chip-green', status: 'Done', done: true },
-                        { label: 'Team kickoff sync', chip: 'chip-green', status: 'Done', done: true },
-                      ].map((item, i) => (
-                        <div className="preview-list-row" key={i}>
-                          <div className="preview-list-title">
-                            <input type="checkbox" defaultChecked={item.done} readOnly style={{ accentColor: 'var(--violet)' }} aria-label={item.label}/>
-                            <span style={item.done ? { textDecoration: 'line-through', opacity: .6 } : {}}>{item.label}</span>
-                          </div>
-                          <span className={`task-chip ${item.chip}`}>{item.status}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {activeTab === 'milestones' && (
-                    <div className="preview-interactive-milestones" role="tabpanel">
-                      <div className="preview-milestone-item">
-                        <div className="preview-milestone-head">
-                          <span>Design System & Wireframes</span>
-                          <span style={{ color: 'var(--violet)', fontWeight: 700 }}>85%</span>
-                        </div>
-                        <div className="preview-milestone-bar"><div className="preview-milestone-fill" style={{ width: '85%' }}/></div>
-                        <small style={{ color: 'var(--muted)', fontSize: 10 }}>Due next Friday · 11 of 13 done</small>
-                      </div>
-                      <div className="preview-milestone-item">
-                        <div className="preview-milestone-head">
-                          <span>Responsive Frontend Implementation</span>
-                          <span style={{ color: 'var(--teal)', fontWeight: 700 }}>50%</span>
-                        </div>
-                        <div className="preview-milestone-bar"><div className="preview-milestone-fill" style={{ width: '50%', background: 'var(--teal)' }}/></div>
-                        <small style={{ color: 'var(--muted)', fontSize: 10 }}>Due in 2 weeks · 6 of 12 done</small>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
+      <main id="content">
+        <section className="lp-hero">
+          <div className="lp-container lp-hero-copy">
+            <h1>A task board your team will <span className="lp-accent">actually keep up to date</span></h1>
+            <p className="lp-lede">
+              Projects, boards and a shared calendar, plus a dashboard that shows who has too much on their
+              plate. Made for small teams that would rather ship than chase status updates.
+            </p>
+            <div className="lp-cta">
+              <Link href="/signup" className="button button-primary button-lg">
+                Create a workspace <ArrowRight size={17} aria-hidden="true" />
+              </Link>
+              <Link href={showDemo ? "/login?demo=1" : "/login"} className="button button-secondary button-lg">
+                {showDemo ? "Try the demo" : "Log in"}
+              </Link>
             </div>
-
-            <div className="float-note" aria-live="polite">
-              <span className="float-check" aria-hidden="true">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              </span>
-              <div>
-                <b>{taskDone ? 'Task marked done!' : 'Look at us go.'}</b>
-                <small>{taskDone ? 'Moved to Done.' : 'Another task, done.'}</small>
-              </div>
-              <span className="float-spark" aria-hidden="true">✳</span>
-            </div>
-            <div className="hero-star star-one" aria-hidden="true">✳</div>
-            <div className="hero-star star-two" aria-hidden="true">✳</div>
           </div>
-        </FadeContent>
-      </section>
+          <div className="lp-container lp-preview-wrap">
+            <ProductPreview />
+          </div>
+        </section>
 
-      {/* Stats strip */}
-      <section className="stats-strip" aria-label="Key metrics">
-        <div className="stats-strip-inner">
-          {[
-            { to: 99.9, decimals: 1, suffix: '%', label: 'Real-time sync reliability' },
-            { to: 50, prefix: '<', suffix: 'ms', label: 'Interaction latency' },
-            { to: 10, suffix: 'k+', label: 'Tasks shipped this month' },
-            { to: 0, suffix: '%', label: 'Bloat & distractions' },
-          ].map((s) => (
-            <div className="stats-item" key={s.label}>
-              <strong><CountUp to={s.to} decimals={s.decimals ?? 0} prefix={s.prefix ?? ''} suffix={s.suffix}/></strong>
-              <span>{s.label}</span>
+        <section className="lp-section" id="features">
+          <div className="lp-container">
+            <div className="lp-heading">
+              <h2>What you get</h2>
+              <p>The basics every team needs, without a week of setup.</p>
+            </div>
+            <div className="lp-feature-grid">
+              {FEATURES.map(({ icon: Icon, title, text }) => (
+                <article key={title} className="lp-feature">
+                  <h3><Icon size={18} aria-hidden="true" /> {title}</h3>
+                  <p>{text}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-section lp-section-tint" id="workload">
+          <div className="lp-container lp-split">
+            <div className="lp-split-copy">
+              <span className="lp-kicker">Workload</span>
+              <h2>Spot overloaded teammates early</h2>
+              <p>
+                Everyone&apos;s open and overdue tasks in one table, with a status that changes as work piles up.
+                Rebalance before a deadline slips, not after.
+              </p>
+              <ul className="lp-list">
+                <li>Available, on track, under pressure or overloaded, per person</li>
+                <li>Projects with overdue work flagged as at risk</li>
+                <li>A heatmap of when the team was active this week</li>
+              </ul>
+            </div>
+            <WorkloadMock />
+          </div>
+          <div className="lp-container lp-split lp-split-reverse">
+            <div className="lp-split-copy">
+              <span className="lp-kicker">Workflow</span>
+              <h2>Tasks move the way your team works</h2>
+              <p>
+                Backlog, To do, In progress, In review, Blocked, Done. You decide which moves are allowed and
+                the board sticks to it.
+              </p>
+              <ul className="lp-list">
+                <li>Drag and drop, with undo</li>
+                <li>Subtasks, checklists, files and dependencies</li>
+                <li>Board, list and calendar views of the same tasks</li>
+              </ul>
+            </div>
+            <BoardMock />
+          </div>
+        </section>
+
+        <section className="lp-section" id="faq">
+          <div className="lp-container lp-faq">
+            <div className="lp-heading">
+              <h2>Questions</h2>
+            </div>
+            <div className="lp-faq-list">
+              {FAQS.map((item) => (
+                <details key={item.q} className="lp-faq-item">
+                  <summary>{item.q}</summary>
+                  <p>{item.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-final">
+          <div className="lp-container lp-final-inner">
+            <div>
+              <h2>Ready to try it?</h2>
+              <p>Setting up a workspace takes about a minute. You can invite people later.</p>
+            </div>
+            <div className="lp-cta">
+              <Link href="/signup" className="button button-primary button-lg">Create a workspace</Link>
+              <Link href="/login" className="button button-secondary button-lg">Log in</Link>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="lp-footer">
+        <div className="lp-container lp-footer-inner">
+          <Logo />
+          <nav aria-label="Footer">
+            <a href="#features">Features</a>
+            <a href="#faq">FAQ</a>
+            <Link href="/login">Log in</Link>
+            <Link href="/signup">Sign up</Link>
+            <Link href="/forgot-password">Reset password</Link>
+          </nav>
+          <span className="lp-footer-copy">© {new Date().getFullYear()} TaskFlow</span>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+// Same people and projects as the local demo workspace (backend/src/seed-demo.ts).
+function ProductPreview() {
+  const heat = [
+    [1, 0, 3, 4, 1, 2, 3], [0, 3, 2, 4, 3, 4, 2], [0, 4, 4, 3, 4, 2, 1],
+    [1, 2, 4, 4, 3, 1, 0], [0, 1, 2, 2, 0, 0, 0],
+  ];
+  return (
+    <div className="lp-preview" aria-label="Preview of the TaskFlow dashboard" role="img">
+      <div className="pv-side">
+        <div className="pv-logo"><LogoMark size={18} /> TaskFlow</div>
+        {[
+          { icon: LayoutGrid, label: "Dashboard", active: true },
+          { icon: ListChecks, label: "Tasks" },
+          { icon: FolderKanban, label: "Projects" },
+          { icon: CalendarDays, label: "Calendar" },
+          { icon: ChartColumn, label: "Analytics" },
+          { icon: Users, label: "Team Members" },
+        ].map(({ icon: Icon, label, active }) => (
+          <span key={label} className={`pv-link${active ? " active" : ""}`}><Icon size={13} /> {label}</span>
+        ))}
+      </div>
+      <div className="pv-main">
+        <div className="pv-top">
+          <div><b>Welcome back, Jordan</b><span>Here’s what’s happening with your team today</span></div>
+          <span className="pv-search"><Search size={11} /> Search</span>
+          <span className="pv-bell"><Bell size={12} /></span>
+          <span className="pv-user"><i>JL</i></span>
+        </div>
+        <div className="pv-grid">
+          <div className="pv-card pv-stats">
+            {[["4", "", "Active Projects", "slate"], ["38%", "", "Completion Rate", "lavender"], ["3.1", "Days", "Average Time", "mint"], ["1", "Project", "At Risk", "rose"]].map(([v, u, l, t]) => (
+              <div key={l} className={`pv-stat tint-${t}`}><b>{v}{u && <small> {u}</small>}</b><span>{l}</span></div>
+            ))}
+          </div>
+          <div className="pv-card pv-donut">
+            <b>Task Priority</b>
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle cx="60" cy="60" r="40" className="pv-ring" />
+              <circle cx="60" cy="60" r="40" className="pv-ring slice-high" strokeDasharray="96 155" />
+              <circle cx="60" cy="60" r="40" className="pv-ring slice-medium" strokeDasharray="88 163" strokeDashoffset="-100" />
+              <circle cx="60" cy="60" r="40" className="pv-ring slice-low" strokeDasharray="56 195" strokeDashoffset="-192" />
+            </svg>
+          </div>
+          <div className="pv-card pv-status">
+            <b>Task Status Distribution</b>
+            <div>
+              <span className="pv-seg seg-progress" style={{ flexGrow: 52 }}><i>In Progress</i><b>52%</b></span>
+              <span className="pv-seg seg-completed" style={{ flexGrow: 38 }}><i>Completed</i><b>38%</b></span>
+              <span className="pv-seg seg-overdue" style={{ flexGrow: 14 }}><i>Overdue</i><b>10%</b></span>
+            </div>
+          </div>
+          <div className="pv-card pv-heat">
+            <b>Team Activity</b>
+            <div className="pv-heat-grid">
+              {heat.flat().map((l, i) => <i key={i} className={`heat-cell l${l}`} />)}
+            </div>
+          </div>
+          <div className="pv-card pv-table">
+            <b>Team Workload</b>
+            {[["AM", "Alex Morgan", "9", "On track", "success", "teal"], ["SR", "Sam Rivera", "11", "Under pressure", "warning", "amber"], ["DB", "Dana Brooks", "4", "Available", "info", "violet"]].map(([i, n, w, s, c, tone]) => (
+              <div key={n} className="pv-row"><span className={`avatar avatar-sm tone-${tone}`}>{i}</span><span>{n}</span><span>{w}</span><span className={`pill pill-dot pill-${c}`}>{s}</span></div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WorkloadMock() {
+  const rows = [
+    { i: "JL", name: "Jordan Lee", role: "Product lead", work: 6, state: "On track", c: "success", tone: "blue" },
+    { i: "AM", name: "Alex Morgan", role: "Frontend developer", work: 9, state: "On track", c: "success", tone: "teal" },
+    { i: "SR", name: "Sam Rivera", role: "Backend developer", work: 11, state: "Under pressure", c: "warning", tone: "amber" },
+    { i: "DB", name: "Dana Brooks", role: "Designer", work: 4, state: "Available", c: "info", tone: "violet" },
+  ];
+  return (
+    <div className="mock-card" aria-hidden="true">
+      <div className="mock-card-head"><b>Team Workload</b></div>
+      {rows.map((r) => (
+        <div key={r.name} className="mock-row">
+          <span className={`avatar avatar-md tone-${r.tone}`}>{r.i}</span>
+          <div className="mock-person"><b>{r.name}</b><small>{r.role}</small></div>
+          <span className="mock-num">{r.work}</span>
+          <span className={`pill pill-dot pill-${r.c}`}>{r.state}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BoardMock() {
+  const cols = [
+    { title: "To do", cards: [["Write release notes", "Low", "JL"], ["Fix date picker on Safari", "High", "AM"]] },
+    { title: "In progress", cards: [["New onboarding emails", "Medium", "DB"], ["Rate limit the public API", "High", "SR"]] },
+    { title: "Done", cards: [["Dark mode", "Medium", "AM"]] },
+  ];
+  return (
+    <div className="mock-board" aria-hidden="true">
+      {cols.map((col) => (
+        <div key={col.title} className="mock-col">
+          <div className="mock-col-head">{col.title}<span>{col.cards.length}</span></div>
+          {col.cards.map(([title, priority, who]) => (
+            <div key={title} className="mock-task">
+              <b>{title}</b>
+              <div><span className={`mock-prio prio-${priority.toLowerCase()}`}>{priority}</span><span className="avatar avatar-sm tone-slate">{who}</span></div>
             </div>
           ))}
         </div>
-      </section>
-
-      {/* Features */}
-      <section className="feature-section" id="features">
-        <FadeContent duration={0.5}>
-          <div className="section-intro">
-            <span className="section-kicker">Work in a better flow</span>
-            <h2>All the moving parts.<br/><span>One peaceful place.</span></h2>
-            <p>Everything your team needs to focus, organize projects, and celebrate what gets done.</p>
-          </div>
-        </FadeContent>
-
-        <div className="feature-grid-v2">
-          <SpotlightCard className="landing-spotlight" spotlightColor="rgba(91,76,245,.14)">
-            <div className="landing-spotlight-icon" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2"/>
-                <path d="M9 3v18M15 3v18"/>
-              </svg>
-            </div>
-            <h3>Board & List views with Instant Undo</h3>
-            <p>Reorder tasks effortlessly with fluid drag-and-drop or switch to a high-density table. Restore anything immediately with one-click Toast Undo.</p>
-          </SpotlightCard>
-
-          <SpotlightCard className="landing-spotlight" spotlightColor="rgba(91,76,245,.14)">
-            <div className="landing-spotlight-icon" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="8"/>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-              </svg>
-            </div>
-            <h3>Command Palette at your fingertips</h3>
-            <p>Press <kbd className="palette-kbd">Ctrl+K</kbd> or <kbd className="palette-kbd">/</kbd> anywhere to jump to projects, search tasks instantly, or switch workspaces without lifting your hands.</p>
-          </SpotlightCard>
-
-          <SpotlightCard className="landing-spotlight" spotlightColor="rgba(91,76,245,.14)">
-            <div className="landing-spotlight-icon" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-              </svg>
-            </div>
-            <h3>Real-time presence & Live sync</h3>
-            <p>Task changes, comments, and milestones stream across your team over WebSockets with optimistic updates — zero page reloads, always in sync.</p>
-          </SpotlightCard>
-        </div>
-      </section>
-
-      {/* Closing CTA */}
-      <section className="closing-cta" id="how-it-works">
-        <div className="closing-flower" aria-hidden="true">✳</div>
-        <span className="section-kicker" style={{ color: 'rgba(255,255,255,.8)' }}>A fresh start for your team</span>
-        <h2>Ready when<br/>you are.</h2>
-        <p>Bring your next big idea. We&apos;ll help with the flow.</p>
-        <ClickSpark sparkColor="#fff" sparkCount={10}>
-          <Link className="button button-primary" href="/signup">
-            Create your free workspace
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>
-            </svg>
-          </Link>
-        </ClickSpark>
-        <span className="closing-footnote">No credit card required. Pure momentum.</span>
-      </section>
-
-      {/* Footer */}
-      <footer className="landing-footer">
-        <Link className="brand" href="/"><BrandMark size={22}/> <span>taskflow</span></Link>
-        <span>Crafted for focus, clarity, and team momentum.</span>
-        <Link href="/login">Already have an account? <b>Sign in →</b></Link>
-      </footer>
-    </main>
-  )
+      ))}
+    </div>
+  );
 }

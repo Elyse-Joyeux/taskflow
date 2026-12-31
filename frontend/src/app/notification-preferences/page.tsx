@@ -36,16 +36,15 @@ export default function NotificationPreferencesPage() {
   return (
     <AppShell>
       <div className="wrap" id="main">
-        <div className="workspace-intro">
+        <div className="page-head">
           <div>
-            <span className="workspace-overline">YOUR ACCOUNT</span>
             <h1>Notification preferences</h1>
-            <p>Choose which events trigger in-app and email notifications.</p>
+            <p>Pick which events notify you in the app and by email.</p>
           </div>
         </div>
 
         {error   && <p className="auth-error" role="alert">{error}</p>}
-        {success && <p className="workspace-success" role="status">✓ {success}</p>}
+        {success && <p className="workspace-success" role="status">{success}</p>}
 
         <section className="settings-card">
           <table className="notif-pref-table" aria-label="Notification preferences">

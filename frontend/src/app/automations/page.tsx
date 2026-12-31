@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { Workflow } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { api, getToken, getWorkspaceId, setWorkspaceId } from "@/lib/api";
 import {
@@ -105,21 +106,20 @@ export default function AutomationsPage() {
   return (
     <AppShell>
       <div className="wrap" id="main">
-        <div className="workspace-intro">
+        <div className="page-head">
           <div>
-            <span className="workspace-overline">WORKSPACE AUTOMATIONS</span>
             <h1>Automations</h1>
-            <p>Set triggers and actions to automate repetitive work across your projects.</p>
+            <p>Rules that run when something happens to a task, in any of your projects.</p>
           </div>
           <button className="button button-primary" onClick={() => { setShowForm(true); setError(""); }}>
-            ＋ New automation
+            New automation
           </button>
         </div>
 
         {error   && <p className="auth-error" role="alert">{error}</p>}
-        {success && <p className="workspace-success" role="status">✓ {success}</p>}
+        {success && <p className="workspace-success" role="status">{success}</p>}
 
-        {/* ── Create form ── */}
+        {/* Create form */}
         {showForm && (
           <section className="settings-card" style={{ marginBottom: 24 }}>
             <h2>New automation rule</h2>
@@ -189,13 +189,13 @@ export default function AutomationsPage() {
           </section>
         )}
 
-        {/* ── Rules list ── */}
+        {/* Rules list */}
         {rules.length === 0 && !showForm && (
-          <div className="empty-state">
-            <div className="empty-illustration">⚙</div>
-            <h3>No automations yet</h3>
-            <p>Create rules to automatically assign, notify, or update tasks when events happen.</p>
-          </div>
+          <section className="panel empty-panel">
+            <Workflow size={28} aria-hidden="true" />
+            <h2>No automations yet</h2>
+            <p>For example: when a task is marked urgent, notify the project owner.</p>
+          </section>
         )}
         <div className="automation-list">
           {rules.map((rule) => (

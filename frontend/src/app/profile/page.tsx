@@ -4,9 +4,20 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AppShell from "@/components/AppShell";
+import Avatar from "@/components/Avatar";
 import { api, getToken } from "@/lib/api";
 
-type Profile = { id: string; display_name: string; email: string; created_at: string };
+type Profile = {
+  id: string;
+  display_name: string;
+  email: string;
+  job_title?: string;
+  created_at: string;
+  last_login_at?: string | null;
+};
+
+const longDate = (value: string) =>
+  new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -25,56 +36,32 @@ export default function ProfilePage() {
 
   return (
     <AppShell>
-      <div className="profile-wrap">
-        <Link className="back-link" href="/projects">
-          ← Back to workspace
-        </Link>
+      <div className="page">
+        <div className="page-head">
+          <div>
+            <h1>Profile</h1>
+            <p>How you appear to people in your workspaces.</p>
+          </div>
+          <Link className="button button-secondary" href="/settings">Edit in settings</Link>
+        </div>
+
         {error && <p className="auth-error">{error}</p>}
+
         {profile && (
-          <>
-            <section className="profile-hero">
-              <span className="profile-avatar profile-avatar-hero">
-                {profile.display_name.slice(0, 1).toUpperCase()}
-              </span>
+          <section className="panel profile-panel">
+            <div className="profile-strip">
+              <Avatar name={profile.display_name} seed={profile.id} size="lg" />
               <div>
-                <span className="workspace-overline">TASKFLOW MEMBER</span>
-                <h1>{profile.display_name}</h1>
-                <p>{profile.email}</p>
+                <b>{profile.display_name}</b>
+                <small>{profile.job_title || "No job title set"}</small>
               </div>
-              <Link className="button button-primary" href="/settings">
-                Edit profile <span>↗</span>
-              </Link>
-            </section>
-            <section className="profile-detail-grid">
-              <article className="settings-card">
-                <span className="workspace-overline">ABOUT YOUR ACCOUNT</span>
-                <h2>Good work starts here.</h2>
-                <p>
-                  Your Taskflow account is where you organize projects, collaborate with
-                  teammates, and keep track of the work that matters.
-                </p>
-                <div className="profile-fact">
-                  <span>Member since</span>
-                  <b>
-                    {new Date(profile.created_at).toLocaleDateString(undefined, {
-                      month: "long",
-                      year: "numeric",
-                    })}
-                  </b>
-                </div>
-                <div className="profile-fact">
-                  <span>Account email</span>
-                  <b>{profile.email}</b>
-                </div>
-              </article>
-              <article className="profile-settings-promo">
-                <span className="settings-icon">⚙</span>
-                <h2>Make it yours</h2>
-                <p>Update your personal details or change your password in account settings.</p>
-                <Link href="/settings">Go to account settings →</Link>
-              </article>
-            </section>
-          </>
+            </div>
+            <dl className="fact-list">
+              <div><dt>Email</dt><dd>{profile.email}</dd></div>
+              <div><dt>Member since</dt><dd>{longDate(profile.created_at)}</dd></div>
+              <div><dt>Last sign-in</dt><dd>{profile.last_login_at ? longDate(profile.last_login_at) : "Not recorded"}</dd></div>
+            </dl>
+          </section>
         )}
       </div>
     </AppShell>

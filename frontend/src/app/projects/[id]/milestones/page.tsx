@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { Check } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { api, getToken } from "@/lib/api";
 import type { Milestone } from "@/lib/types";
@@ -77,23 +78,21 @@ export default function MilestonesPage() {
   return (
     <AppShell>
       <div className="wrap" id="main">
-        <div className="workspace-intro">
+        <div className="page-head">
           <div>
-            <span className="workspace-overline">
-              <Link href={`/projects/${id}`} className="breadcrumb-link">{projectName}</Link> › MILESTONES
-            </span>
+            <span className="page-crumb"><Link href={`/projects/${id}`}>{projectName}</Link> / Milestones</span>
             <h1>Milestones</h1>
-            <p>Track major checkpoints and delivery goals for this project.</p>
+            <p>Checkpoints for this project and how close each one is.</p>
           </div>
           {canManage && (
-            <button className="button button-primary" onClick={openCreate}>＋ New milestone</button>
+            <button className="button button-primary" onClick={openCreate}>New milestone</button>
           )}
         </div>
 
         {error   && <p className="auth-error" role="alert">{error}</p>}
-        {success && <p className="workspace-success" role="status">✓ {success}</p>}
+        {success && <p className="workspace-success" role="status">{success}</p>}
 
-        {/* ── Create / Edit form ── */}
+        {/* Create / Edit form */}
         {showForm && canManage && (
           <section className="settings-card" style={{ marginBottom: 24 }}>
             <h2>{editId ? "Edit milestone" : "New milestone"}</h2>
@@ -120,9 +119,8 @@ export default function MilestonesPage() {
 
         {milestones.length === 0 && !showForm && (
           <div className="empty-state">
-            <div className="empty-illustration">◈</div>
             <h3>No milestones yet</h3>
-            <p>Milestones mark the key moments in your project's journey.</p>
+            <p>Use milestones for dates that matter, like a beta or a launch.</p>
             {canManage && <button className="button button-primary" onClick={openCreate}>Add first milestone</button>}
           </div>
         )}
@@ -140,7 +138,7 @@ export default function MilestonesPage() {
                       aria-label={m.completed_at ? "Mark incomplete" : "Mark complete"}
                       title={m.completed_at ? "Mark incomplete" : "Mark complete"}
                     >
-                      {m.completed_at ? "✓" : "○"}
+                      {m.completed_at && <Check size={14} strokeWidth={3} aria-hidden="true" />}
                     </button>
                     <div>
                       <h3>{m.title}</h3>
@@ -157,7 +155,7 @@ export default function MilestonesPage() {
                 <div className="milestone-meta">
                   {m.due_date && (
                     <span className={`due-badge${overdue(m) ? " overdue" : ""}`}>
-                      {overdue(m) ? "⚠ Overdue · " : "Due "}
+                      {overdue(m) ? "Overdue · " : "Due "}
                       {new Date(`${m.due_date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
                     </span>
                   )}

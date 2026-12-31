@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ChevronRight, Search } from "lucide-react";
 import AppShell from "@/components/AppShell";
 import { api, getToken } from "@/lib/api";
 import {
@@ -58,16 +59,14 @@ export default function SearchPage() {
     <AppShell>
       <div className="wrap search-wrap" id="main">
         <section className="search-intro">
-          <span className="workspace-overline">FIND THE WORK</span>
           <h1>Search tasks</h1>
           <p>
-            Search task titles, descriptions, and tags across the current
-            workspace.
+            Searches task titles, descriptions and tags in this workspace.
           </p>
         </section>
         <form className="search-panel" onSubmit={search}>
           <label className="search-query">
-            <span aria-hidden="true">⌕</span>
+            <Search size={18} aria-hidden="true" />
             <span className="sr-only">Search terms</span>
             <input
               autoFocus
@@ -135,7 +134,6 @@ export default function SearchPage() {
           </div>
           {!loading && searched && results.length === 0 && !error && (
             <div className="search-empty">
-              <span>⌕</span>
               <b>No tasks found</b>
               <p>Try another keyword or widen your filters.</p>
             </div>
@@ -164,7 +162,7 @@ export default function SearchPage() {
               <span className={`priority-badge priority-${task.priority}`}>
                 {task.priority}
               </span>
-              <span className="search-result-arrow">↗</span>
+              <ChevronRight className="search-result-arrow" size={16} aria-hidden="true" />
             </Link>
           ))}
         </section>
