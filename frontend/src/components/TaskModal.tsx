@@ -562,11 +562,18 @@ export default function TaskModal({ task, members, onClose, onUpdate, onDelete }
                         download={att.filename}
                         onClick={(e) => {
                           e.preventDefault();
-                          // Fetch with auth header then open
-                          fetch(`${API_URL}/uploads/${att.id}`, { headers: { Authorization: `Bearer ${typeof window !== "undefined" ? localStorage.getItem("t") ?? "" : ""}` } })
-                            .then((r) => r.blob())
-                            .then((blob) => { const url = URL.createObjectURL(blob); Object.assign(document.createElement("a"), { href: url, download: att.filename }).click(); URL.revokeObjectURL(url); })
-                            .catch(() => setError("Download failed"));
+                          // Files need the auth header, so fetch them and save the blob.
+                          fetch(`${API_URL}/uploads/${att.id}`, { headers: { Authorization: `Bearer ${getToken() ?? ""}` } })
+                            .then(async (r) => {
+                              if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? "Download failed");
+                              return r.blob();
+                            })
+                            .then((blob) => {
+                              const url = URL.createObjectURL(blob);
+                              Object.assign(document.createElement("a"), { href: url, download: att.filename }).click();
+                              setTimeout(() => URL.revokeObjectURL(url), 1000);
+                            })
+                            .catch((downloadError: Error) => setError(downloadError.message));
                         }}
                       >
                         {att.filename}

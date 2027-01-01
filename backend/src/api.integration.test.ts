@@ -434,4 +434,112 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
     expect((await asErin(request(app).delete("/api/me")).send({ password })).status).toBe(200);
     expect((await pool.query("SELECT 1 FROM workspaces WHERE owner_id=$1", [erin.id])).rowCount).toBe(0);
   });
+  it("lets only workspace owners and admins bring new people into a workspace", async () => {
+    const frankEmail = `frank-${stamp}@braidwork.test`;
+    const frank = await request(app).post("/api/register").send({ birth_date: adult, email: frankEmail, password, name: "Frank" });
+    expect(frank.status).toBe(201);
+    // Bob is a plain member of Alice's workspace, so he can start a project there...
+    const bobProject = await request(app)
+      .post("/api/projects")
+      .set("Authorization", `Bearer ${bobToken}`)
+      .set("X-Workspace-Id", workspaceId)
+      .send({ name: "Side project", workspace_id: workspaceId });
+    expect(bobProject.status).toBe(201);
+    // ...but can't use it to pull an outsider into the workspace.
+    const outsider = await request(app)
+      .post(`/api/projects/${bobProject.body.id}/members`)
+      .set("Authorization", `Bearer ${bobToken}`)
+      .send({ email: frankEmail });
+    expect(outsider.status).toBe(403);
+    const joined = await pool.query("SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspaceId, frank.body.user.id]);
+    expect(joined.rowCount).toBe(0);
+    const teammate = await request(app)
+      .post(`/api/projects/${bobProject.body.id}/members`)
+      .set("Authorization", `Bearer ${bobToken}`)
+      .send({ email: aliceEmail });
+    expect(teammate.status).toBe(201);
+  });
+
+  it("previews invite links and rejects malformed invite tokens", async () => {
+    const link = await request(app)
+      .post(`/api/workspaces/${workspaceId}/invites`)
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({ role: "member" });
+    expect(link.status).toBe(201);
+    const token = String(link.body.invite_url).split("wsinvite=")[1];
+    const preview = await request(app).get(`/api/workspace-invites/${token}`).set("Authorization", `Bearer ${bobToken}`);
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({ invited_by: "Alice", role: "member" });
+    const smuggled = await request(app)
+      .post(`/api/workspace-invites/${encodeURIComponent("../../api/logout-all?")}/accept`)
+      .set("Authorization", `Bearer ${bobToken}`);
+    expect(smuggled.status).toBe(404);
+    expect((await request(app).get("/api/invites/not-a-token").set("Authorization", `Bearer ${bobToken}`)).status).toBe(404);
+  });
+
+  it("checks access before storing an upload and serves files by attachment id", async () => {
+    const fs = await import("fs");
+    const path = await import("path");
+    const dir = process.env.UPLOADS_DIR ?? path.resolve(process.cwd(), "uploads");
+    const before = fs.readdirSync(dir).length;
+    const file = { filename: "launch-notes.txt", contentType: "text/plain" };
+    const viewer = await request(app)
+      .post(`/api/tasks/${taskId}/attachments`)
+      .set("Authorization", `Bearer ${bobToken}`)
+      .attach("file", Buffer.from("viewer upload"), file);
+    expect(viewer.status).toBe(403);
+    const missing = await request(app)
+      .post("/api/tasks/00000000-0000-4000-8000-000000000000/attachments")
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .attach("file", Buffer.from("no task"), file);
+    expect(missing.status).toBe(404);
+    expect(fs.readdirSync(dir).length).toBe(before);
+
+    const uploaded = await request(app)
+      .post(`/api/tasks/${taskId}/attachments`)
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .attach("file", Buffer.from("launch notes"), file);
+    expect(uploaded.status).toBe(201);
+    expect(uploaded.body).not.toHaveProperty("stored_name");
+    const download = await request(app).get(`/uploads/${uploaded.body.id}`).set("Authorization", `Bearer ${aliceToken}`);
+    expect(download.status).toBe(200);
+    expect(download.text).toBe("launch notes");
+    expect(download.headers["content-disposition"]).toContain("launch-notes.txt");
+    expect((await request(app).delete(`/api/attachments/${uploaded.body.id}`).set("Authorization", `Bearer ${aliceToken}`)).status).toBe(200);
+    expect(fs.readdirSync(dir).length).toBe(before);
+  });
+
+  it("stops spreadsheet apps from running formulas in the CSV export", async () => {
+    const task = await request(app)
+      .post(`/api/projects/${projectId}/tasks`)
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({ title: '=HYPERLINK("https://example.com","x")', status: "todo" });
+    expect(task.status).toBe(201);
+    const csv = await request(app)
+      .get(`/api/workspaces/${workspaceId}/export/tasks.csv`)
+      .set("Authorization", `Bearer ${aliceToken}`);
+    expect(csv.status).toBe(200);
+    expect(csv.text).toContain(`"'=HYPERLINK(""https://example.com"",""x"")"`);
+  });
+
+  it("stops accepting reset codes after five wrong tries", async () => {
+    const { createHash, randomBytes } = await import("crypto");
+    const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+    const email = `frank-${stamp}@braidwork.test`;
+    const user = (await pool.query("SELECT id FROM users WHERE email=$1", [email])).rows[0];
+    const newPassword = "brandnew99";
+    const addCode = (attempts: number) =>
+      pool.query(
+        "INSERT INTO password_resets(user_id,token_hash,otp_hash,attempts,expires_at) VALUES($1,$2,$3,$4,now()+interval '30 minutes')",
+        [user.id, hash(randomBytes(16).toString("hex")), hash("424242"), attempts],
+      );
+    await addCode(4);
+    const reset = (otp: string) => request(app).post("/api/password/reset").send({ email, otp, password: newPassword });
+    expect((await reset("111111")).status).toBe(400);
+    expect((await reset("424242")).status).toBe(400); // the fifth wrong try used up the code
+    await pool.query("DELETE FROM password_resets WHERE user_id=$1", [user.id]);
+    await addCode(0);
+    expect((await reset("424242")).status).toBe(200);
+    expect((await request(app).post("/api/login").send({ email, password: newPassword })).status).toBe(200);
+  });
 });
