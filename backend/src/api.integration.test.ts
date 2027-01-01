@@ -2,6 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import type { Pool } from "pg";
+import { createHash, randomBytes } from "crypto";
+
+// Throwaway passwords for the accounts these tests create. They are made fresh
+// on each run, so no password-like value is kept in the repository.
+const testPassword = () => `T${randomBytes(9).toString("base64url")}7`;
 
 const enabled = Boolean(process.env.TEST_DATABASE_URL && process.env.JWT_SECRET);
 
@@ -11,7 +16,8 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
   const stamp = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
   const aliceEmail = `alice-${stamp}@braidwork.test`;
   const bobEmail = `bob-${stamp}@braidwork.test`;
-  const password = "password12";
+  const password = testPassword();
+  const wrongPassword = testPassword();
   const adult = "1990-04-12";
   let aliceToken = "";
   let bobToken = "";
@@ -75,7 +81,7 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
     expect(login.body.token).toBeTruthy();
     const rejected = await request(app).post("/api/login").send({
       email: aliceEmail,
-      password: "incorrect-password",
+      password: wrongPassword,
     });
     expect(rejected.status).toBe(401);
   });
@@ -263,7 +269,7 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
     const weak = await request(app).post("/api/register").send({
       birth_date: adult,
       email: `weak-${stamp}@braidwork.test`,
-      password: "onlyletters",
+      password: "x".repeat(12), // letters only, no number
       name: "Weak",
     });
     expect(weak.status).toBe(400);
@@ -290,7 +296,7 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
 
   it("locks an account after repeated failed sign-ins", async () => {
     for (let attempt = 0; attempt < 5; attempt++) {
-      const failed = await request(app).post("/api/login").send({ email: bobEmail, password: "wrong-password1" });
+      const failed = await request(app).post("/api/login").send({ email: bobEmail, password: wrongPassword });
       expect(failed.status).toBe(401);
     }
     const locked = await request(app).post("/api/login").send({ email: bobEmail, password });
@@ -421,7 +427,7 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
     expect(roleOf(erin.id)).toBe("owner");
     expect(roleOf(dave.id)).toBe("admin");
 
-    expect((await asErin(request(app).delete("/api/me")).send({ password: "wrong-password1" })).status).toBe(400);
+    expect((await asErin(request(app).delete("/api/me")).send({ password: wrongPassword })).status).toBe(400);
     const blocked = await asErin(request(app).delete("/api/me")).send({ password });
     expect(blocked.status).toBe(409);
     expect(blocked.body.workspaces.map((w: { id: string }) => w.id)).toContain(dave.workspace);
@@ -523,11 +529,10 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
   });
 
   it("stops accepting reset codes after five wrong tries", async () => {
-    const { createHash, randomBytes } = await import("crypto");
     const hash = (value: string) => createHash("sha256").update(value).digest("hex");
     const email = `frank-${stamp}@braidwork.test`;
     const user = (await pool.query("SELECT id FROM users WHERE email=$1", [email])).rows[0];
-    const newPassword = "brandnew99";
+    const newPassword = testPassword();
     const addCode = (attempts: number) =>
       pool.query(
         "INSERT INTO password_resets(user_id,token_hash,otp_hash,attempts,expires_at) VALUES($1,$2,$3,$4,now()+interval '30 minutes')",
