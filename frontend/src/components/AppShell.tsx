@@ -9,7 +9,7 @@ import {
   FolderKanban, LayoutGrid, ListChecks, LogOut, Menu, MessageSquare, MessagesSquare, Monitor, Moon,
   Search, Settings, Sun, UserPlus, UserRound, Users, X, Zap, type LucideIcon,
 } from "lucide-react";
-import { api, clearSession, getEmail, getName, getToken, getWorkspaceId, setWorkspaceId } from "@/lib/api";
+import { announceWorkspaceName, api, clearSession, getEmail, getName, getToken, getWorkspaceId, setWorkspaceId, workspaceNamingUrl } from "@/lib/api";
 import { closeSocket, getSocket } from "@/lib/socket";
 import TermsGate from "@/components/TermsGate";
 import type { Notif, Workspace } from "@/lib/types";
@@ -124,11 +124,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     if (/Mac|iPhone|iPad/.test(navigator.userAgent)) setModKey("⌘");
 
     // Validate the session and fill in details older sessions didn't store.
-    api<{ display_name: string; email: string; needs_terms?: boolean; needs_age?: boolean }>("/api/me")
+    api<{ display_name: string; email: string; needs_terms?: boolean; needs_age?: boolean; needs_workspace_name?: boolean }>("/api/me")
       .then((profile) => {
         localStorage.setItem("name", profile.display_name);
         localStorage.setItem("email", profile.email);
         loadProfile();
+        // A workspace still without a chosen name: finish that step first,
+        // then come back to this page.
+        if (profile.needs_workspace_name) {
+          router.replace(workspaceNamingUrl(window.location.pathname + window.location.search));
+          return;
+        }
         if (profile.needs_terms || profile.needs_age)
           setConsent({ needsTerms: Boolean(profile.needs_terms), needsAge: Boolean(profile.needs_age) });
       })
@@ -156,11 +162,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       const id = (e as CustomEvent<string>).detail;
       if (id) setCurrentWorkspace(id);
     };
+    const onWorkspaceRenamed = (e: Event) => {
+      const renamed = (e as CustomEvent<{ id: string; name: string }>).detail;
+      setWorkspaces((items) => items.map((item) => (item.id === renamed.id ? { ...item, name: renamed.name } : item)));
+    };
+    // A workspace was renamed, possibly by someone else: tell the open page too.
+    const onRemoteRename = (renamed: { id: string; name: string }) => announceWorkspaceName(renamed.id, renamed.name);
+    socket.on("workspace:renamed", onRemoteRename);
     window.addEventListener("workspace-changed", onWorkspaceChanged);
+    window.addEventListener("workspace-renamed", onWorkspaceRenamed);
     window.addEventListener("profile-changed", loadProfile);
     return () => {
       socket.off("notification", onNotif);
+      socket.off("workspace:renamed", onRemoteRename);
       window.removeEventListener("workspace-changed", onWorkspaceChanged);
+      window.removeEventListener("workspace-renamed", onWorkspaceRenamed);
       window.removeEventListener("profile-changed", loadProfile);
     };
   }, [router]);

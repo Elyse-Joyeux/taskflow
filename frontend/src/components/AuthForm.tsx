@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, CircleCheck, Mail, UserPlus, UserRound, Users } from "lucide-react";
 import { toast } from "sonner";
-import { api, ApiError, getToken, safeNextPath, saveSession, setWorkspaceId, type AuthResult } from "@/lib/api";
+import { api, ApiError, getToken, safeNextPath, saveSession, setWorkspaceId, workspaceNamingUrl, type AuthResult } from "@/lib/api";
 import { ageOn, blockSignup, EMPTY_BIRTH_DATE, MIN_AGE, signupBlocked, toIsoDate } from "@/lib/age";
 import AuthLayout from "@/components/auth/AuthLayout";
 import BirthDateField from "@/components/auth/BirthDateField";
@@ -49,7 +49,10 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [blocked, setBlocked] = useState(false);
   const [offer, setOffer] = useState<InviteOffer | "loading" | null>(null);
 
-  const finishSignIn = useCallback(async () => {
+  // After signing in: use any pending invite, otherwise go to the naming step
+  // (new accounts, or an account whose workspace still has no chosen name),
+  // otherwise to ?next= or the dashboard.
+  const finishSignIn = useCallback(async (needsWorkspaceName = false) => {
     const params = new URLSearchParams(window.location.search);
     const workspaceInvite = storedInvite(INVITE_KEYS.workspace);
     const projectInvite = storedInvite(INVITE_KEYS.project);
@@ -71,7 +74,8 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
     } catch (inviteError) {
       toast.error(`You’re signed in, but the invite couldn’t be used: ${(inviteError as Error).message}`);
     }
-    router.push(safeNextPath(params.get("next")));
+    const next = params.get("next");
+    router.push(needsWorkspaceName ? workspaceNamingUrl(next) : safeNextPath(next));
   }, [router]);
 
   useEffect(() => {
@@ -145,15 +149,20 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
       if (ageOn(birthIso) < MIN_AGE) return closeSignup();
     }
     setBusy(true);
+    // Someone signing up from an invite joins that team, so they don't get a
+    // workspace of their own to name.
+    const joiningByInvite = Boolean(storedInvite(INVITE_KEYS.workspace) || storedInvite(INVITE_KEYS.project));
     try {
       const result = await api<AuthResult>(`/api/${isSignup ? "register" : "login"}`, {
         method: "POST",
         body: JSON.stringify(
-          isSignup ? { ...form, birth_date: birthIso, remember: true } : { email: form.email, password: form.password, remember },
+          isSignup
+            ? { ...form, birth_date: birthIso, remember: true, joining_by_invite: joiningByInvite }
+            : { email: form.email, password: form.password, remember },
         ),
       });
       saveSession(result);
-      await finishSignIn();
+      await finishSignIn(result.needs_workspace_name === true);
     } catch (err) {
       if (err instanceof ApiError && err.code === "under_age") return closeSignup();
       setError((err as Error).message);

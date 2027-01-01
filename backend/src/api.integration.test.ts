@@ -547,4 +547,60 @@ describe.skipIf(!enabled)("core authenticated workflows", () => {
     expect((await reset("424242")).status).toBe(200);
     expect((await request(app).post("/api/login").send({ email, password: newPassword })).status).toBe(200);
   });
+  it("asks new accounts to name their workspace after sign-up", async () => {
+    const email = `grace-${stamp}@braidwork.test`;
+    const signup = await request(app).post("/api/register").send({ birth_date: adult, email, password, name: "Grace" });
+    expect(signup.status).toBe(201);
+    expect(signup.body.needs_workspace_name).toBe(true);
+    const asGrace = (r: request.Test) => r.set("Authorization", `Bearer ${signup.body.token}`);
+    expect((await asGrace(request(app).get("/api/me"))).body.needs_workspace_name).toBe(true);
+
+    expect((await asGrace(request(app).post("/api/onboarding/workspace")).send({ name: " x " })).status).toBe(400);
+    const named = await asGrace(request(app).post("/api/onboarding/workspace")).send({ name: "  Northwind   Design " });
+    expect(named.status).toBe(200);
+    expect(named.body).toMatchObject({ id: signup.body.workspace.id, name: "Northwind Design" });
+    expect((await asGrace(request(app).get("/api/me"))).body.needs_workspace_name).toBe(false);
+
+    // The step only works once; later changes need the password.
+    expect((await asGrace(request(app).post("/api/onboarding/workspace")).send({ name: "Something else" })).status).toBe(409);
+    const login = await request(app).post("/api/login").send({ email, password });
+    expect(login.body.needs_workspace_name).toBe(false);
+  });
+
+  it("lets people who sign up from an invite skip the naming step", async () => {
+    const link = await request(app)
+      .post(`/api/workspaces/${workspaceId}/invites`)
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .send({ role: "member" });
+    const token = String(link.body.invite_url).split("wsinvite=")[1];
+    const signup = await request(app)
+      .post("/api/register")
+      .send({ birth_date: adult, email: `hank-${stamp}@braidwork.test`, password, name: "Hank", joining_by_invite: true });
+    expect(signup.status).toBe(201);
+    expect(signup.body.workspace).toBeNull();
+    const asHank = (r: request.Test) => r.set("Authorization", `Bearer ${signup.body.token}`);
+    expect((await asHank(request(app).post(`/api/workspace-invites/${token}/accept`))).status).toBe(200);
+    expect((await asHank(request(app).get("/api/me"))).body.needs_workspace_name).toBe(false);
+    const workspaces = await asHank(request(app).get("/api/workspaces"));
+    expect(workspaces.body.map((w: { id: string }) => w.id)).toEqual([workspaceId]);
+  });
+
+  it("asks for the password before renaming a workspace", async () => {
+    const rename = (token: string, body: Record<string, unknown>) =>
+      request(app).patch(`/api/workspaces/${workspaceId}`).set("Authorization", `Bearer ${token}`).send(body);
+    const noPassword = await rename(aliceToken, { name: "Launch Crew" });
+    expect(noPassword.status).toBe(400);
+    expect(noPassword.body.code).toBe("password_required");
+    const wrong = await rename(aliceToken, { name: "Launch Crew", password: wrongPassword });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.code).toBe("wrong_password");
+    expect((await rename(bobToken, { name: "Launch Crew", password })).status).toBe(403);
+    expect((await rename(aliceToken, { name: "L", password })).status).toBe(400);
+
+    const renamed = await rename(aliceToken, { name: "Launch Crew", password });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.name).toBe("Launch Crew");
+    const notes = await request(app).get("/api/notifications").set("Authorization", `Bearer ${bobToken}`);
+    expect(notes.body.some((n: { message: string }) => n.message.includes('renamed the workspace') && n.message.includes('"Launch Crew"'))).toBe(true);
+  });
 });

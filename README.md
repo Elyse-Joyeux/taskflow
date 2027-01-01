@@ -91,7 +91,11 @@ demo credentials and provide access to shared sample data.
 
 ## Workspaces, permissions, and workflow
 
-New accounts receive a personal workspace. Workspace membership scopes project
+After signing up, people name their workspace on `/onboarding/workspace`
+before they reach the dashboard. People who sign up from an invite join that
+team instead and skip the step. Owners and admins can rename a workspace later
+on `/workspaces`; the API asks for their password first and notifies every
+member. Workspace membership scopes project
 access, and project membership scopes individual project access. Workspace and
 project owner/admin/member/viewer roles are checked by the API; IDs supplied by
 the browser are never treated as authorization. Passwords are hashed, auth
@@ -175,6 +179,7 @@ Braidwork is a responsive web app. Layouts target phones, tablets, laptops, and 
 
 - `/` public landing page; `/login`, `/signup`, `/forgot-password`, and
   `/reset-password` account flows
+- `/onboarding/workspace` the "Name your workspace" step after sign-up
 - `/projects` project list; `/projects/:id` task board
 - `/my-tasks`, `/search`, `/dashboard`, and `/community` personal/workspace
   views
