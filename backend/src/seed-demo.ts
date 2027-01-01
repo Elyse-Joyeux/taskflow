@@ -55,9 +55,11 @@ async function getWorkspace(ownerId: string) {
     [ownerId, name],
   );
   const id = existing.rows[0]?.id ?? (await pool.query<{ id: string }>(
-    "INSERT INTO workspaces(name, owner_id) VALUES($1,$2) RETURNING id",
+    "INSERT INTO workspaces(name, owner_id, name_chosen_at) VALUES($1,$2,now()) RETURNING id",
     [name, ownerId],
   )).rows[0].id;
+  // The demo workspace has a real name, so the demo skips the naming step.
+  await pool.query("UPDATE workspaces SET name_chosen_at=COALESCE(name_chosen_at, now()) WHERE id=$1", [id]);
   await pool.query(
     "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'owner') ON CONFLICT(workspace_id,user_id) DO UPDATE SET role='owner'",
     [id, ownerId],

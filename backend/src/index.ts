@@ -183,6 +183,7 @@ const perUser = (windowMs: number, max: number, error: string) =>
 const accountLimiter = perUser(15 * 60 * 1000, 10, "Too many requests for this account. Wait a few minutes and try again.");
 const inviteLimiter = perUser(60 * 60 * 1000, 20, "You've sent a lot of invitations in the last hour. Wait a while and try again.");
 const memberLimiter = perUser(15 * 60 * 1000, 40, "Too many member changes in a short time. Wait a few minutes and try again.");
+const verifyLimiter = perUser(15 * 60 * 1000, 10, "Too many attempts. Wait a few minutes and try again.");
 const uploadLimiter = perUser(15 * 60 * 1000, 60, "Too many uploads in a short time. Wait a few minutes and try again.");
 const INVITE_TOKEN = /^[a-f0-9]{48}$/;
 
@@ -218,6 +219,39 @@ async function ensureWorkspace(userId: string, displayName: string) {
   const workspace = (await q("INSERT INTO workspaces(name, owner_id) VALUES($1,$2) RETURNING id, name", [name, userId])).rows[0];
   await q("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'owner')", [workspace.id, userId]);
   return workspace as { id: string; name: string };
+}
+// Workspace names: 2 to 80 characters once spaces are tidied up.
+function cleanWorkspaceName(raw: unknown): { name: string } | { error: string } {
+  const name = String(raw ?? "").replace(/\s+/g, " ").trim();
+  if (!name) return { error: "Enter a name for the workspace" };
+  if (name.length < 2) return { error: "Use at least 2 characters for the workspace name" };
+  if (name.length > 80) return { error: "Keep the workspace name to 80 characters or fewer" };
+  if (/[\u0000-\u001f\u007f]/.test(name)) return { error: "The workspace name has characters that can't be used" };
+  return { name };
+}
+// True while the person owns a workspace whose name was filled in
+// automatically, or doesn't belong to any workspace yet. The app shows the
+// "Name your workspace" step until they've picked a name.
+async function needsWorkspaceName(userId: string) {
+  const row = (await q(
+    `SELECT EXISTS(SELECT 1 FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id
+                   WHERE m.user_id=$1 AND m.role='owner' AND w.name_chosen_at IS NULL)
+         OR NOT EXISTS(SELECT 1 FROM workspace_members WHERE user_id=$1) AS needed`,
+    [userId],
+  )).rows[0];
+  return Boolean(row?.needed);
+}
+// Sends the new name to every member's open tabs so switchers and headers
+// update. A rename (not the first naming) also leaves a notification, so
+// nobody is caught out by it.
+async function announceWorkspaceName(wid: string, name: string, actor: JwtUser, oldName?: string) {
+  const members = (await q("SELECT user_id FROM workspace_members WHERE workspace_id=$1", [wid])).rows as { user_id: string }[];
+  await Promise.all(
+    members.map(async ({ user_id: userId }) => {
+      io.to("user:" + userId).emit("workspace:renamed", { id: wid, name });
+      if (oldName) await notify(userId, actor.sub, `${actor.name} renamed the workspace "${oldName}" to "${name}"`, "", null);
+    }),
+  );
 }
 async function activeWorkspace(req: Request, res: Response): Promise<string | null> {
   const user = me(res);
@@ -310,6 +344,10 @@ app.post(
     const password = String(req.body?.password ?? "");
     const name = String(req.body?.name ?? "").trim();
     const remember = req.body?.remember === true;
+    // Someone signing up from an invite joins that team instead of getting a
+    // workspace of their own. If the invite can't be used, the naming step
+    // creates one.
+    const joiningByInvite = req.body?.joining_by_invite === true;
     if (!name) return res.status(400).json({ error: "Enter your name" });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address" });
     const problem = passwordProblem(password);
@@ -326,12 +364,13 @@ app.post(
           [email, name.slice(0, 40), await bcrypt.hash(password, 12), TERMS_VERSION],
         )
       ).rows[0];
-      const workspace = await ensureWorkspace(u.id, u.display_name);
+      const workspace = joiningByInvite ? null : await ensureWorkspace(u.id, u.display_name);
       return res.status(201).json({
         token: sign(u.id, u.display_name, u.token_version, remember),
         expires_in: remember ? SESSION_TTL.long : SESSION_TTL.short,
         user: publicUser(u),
         workspace,
+        needs_workspace_name: true,
       });
     } catch (error) {
       if ((error as { code?: string }).code === "23505")
@@ -375,6 +414,7 @@ app.post(
       expires_in: remember ? SESSION_TTL.long : SESSION_TTL.short,
       user: publicUser(u),
       workspace,
+      needs_workspace_name: await needsWorkspaceName(u.id),
     });
   }),
 );
@@ -517,7 +557,13 @@ app.get(
     if (!u) return res.status(404).json({ error: "Account not found" });
     const { terms_version: termsVersion, age_confirmed_at: ageConfirmedAt, ...profile } = u;
     // The app asks for these before anything else when either is true.
-    res.json({ ...profile, needs_terms: termsVersion !== TERMS_VERSION, needs_age: !ageConfirmedAt, terms_version: TERMS_VERSION });
+    res.json({
+      ...profile,
+      needs_terms: termsVersion !== TERMS_VERSION,
+      needs_age: !ageConfirmedAt,
+      needs_workspace_name: await needsWorkspaceName(u.id),
+      terms_version: TERMS_VERSION,
+    });
   }),
 );
 
@@ -712,23 +758,81 @@ app.post(
   "/api/workspaces",
   auth,
   h(async (req, res) => {
-    const name = String(req.body?.name ?? "").trim().slice(0, 80);
-    if (!name) return res.status(400).json({ error: "Workspace name is required" });
-    const workspace = (await q("INSERT INTO workspaces(name, owner_id) VALUES($1,$2) RETURNING id, name, owner_id, created_at", [name, me(res).sub])).rows[0];
+    const result = cleanWorkspaceName(req.body?.name);
+    if ("error" in result) return res.status(400).json({ error: result.error });
+    const workspace = (await q(
+      "INSERT INTO workspaces(name, owner_id, name_chosen_at) VALUES($1,$2,now()) RETURNING id, name, owner_id, created_at",
+      [result.name, me(res).sub],
+    )).rows[0];
     await q("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'owner')", [workspace.id, me(res).sub]);
     res.status(201).json({ ...workspace, role: "owner" });
   }),
 );
+// Renaming asks for the person's password first, like deleting the account
+// does, so a session left open on a shared computer can't be used to rename
+// the team's workspace. Everyone in the workspace is told about the change.
 app.patch(
   "/api/workspaces/:id",
   auth,
+  verifyLimiter,
   h(async (req, res) => {
     const wid = routeId(req);
-    if (!(await canManageWorkspace(wid, me(res).sub))) return res.status(404).json({ error: "Workspace not found" });
-    const name = String(req.body?.name ?? "").trim().slice(0, 80);
-    if (!name) return res.status(400).json({ error: "Workspace name is required" });
-    const updated = (await q("UPDATE workspaces SET name=$1 WHERE id=$2 RETURNING id, name, owner_id, created_at", [name, wid])).rows[0];
+    const actor = me(res);
+    const role = await workspaceRole(wid, actor.sub);
+    if (!role) return res.status(404).json({ error: "Workspace not found" });
+    if (role !== "owner" && role !== "admin")
+      return res.status(403).json({ error: "Only workspace owners and admins can rename the workspace" });
+    const result = cleanWorkspaceName(req.body?.name);
+    if ("error" in result) return res.status(400).json({ error: result.error });
+    const current = (await q("SELECT name FROM workspaces WHERE id=$1", [wid])).rows[0];
+    if (current.name === result.name) return res.status(400).json({ error: "That's already the workspace name" });
+    const password = String(req.body?.password ?? "");
+    if (!password)
+      return res.status(400).json({ error: "Enter your password to confirm the new name", code: "password_required" });
+    const user = (await q("SELECT password_hash FROM users WHERE id=$1", [actor.sub])).rows[0];
+    if (!user || !(await bcrypt.compare(password, user.password_hash)))
+      return res.status(400).json({ error: "That password isn't right", code: "wrong_password" });
+    const updated = (await q(
+      "UPDATE workspaces SET name=$1, name_chosen_at=now() WHERE id=$2 RETURNING id, name, owner_id, created_at",
+      [result.name, wid],
+    )).rows[0];
+    await announceWorkspaceName(wid, updated.name, actor, current.name);
     res.json(updated);
+  }),
+);
+
+// The "Name your workspace" step after sign-up. It names the workspace that
+// was set up with the account, or creates one for someone who isn't in any
+// workspace (for example when their invite had expired). It works once:
+// changing the name later goes through PATCH /api/workspaces/:id.
+app.post(
+  "/api/onboarding/workspace",
+  auth,
+  h(async (req, res) => {
+    const actor = me(res);
+    const result = cleanWorkspaceName(req.body?.name);
+    if ("error" in result) return res.status(400).json({ error: result.error });
+    const named = (await q(
+      `UPDATE workspaces SET name=$2, name_chosen_at=now()
+       WHERE id=(SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id
+                 WHERE m.user_id=$1 AND m.role='owner' AND w.name_chosen_at IS NULL
+                 ORDER BY w.created_at LIMIT 1)
+       RETURNING id, name, owner_id, created_at`,
+      [actor.sub, result.name],
+    )).rows[0];
+    if (named) {
+      await announceWorkspaceName(named.id, named.name, actor);
+      return res.json({ ...named, role: "owner" });
+    }
+    const belongsSomewhere = ((await q("SELECT 1 FROM workspace_members WHERE user_id=$1 LIMIT 1", [actor.sub])).rowCount ?? 0) > 0;
+    if (belongsSomewhere)
+      return res.status(409).json({ error: "Your workspace already has a name. You can change it on the Workspaces page." });
+    const created = (await q(
+      "INSERT INTO workspaces(name, owner_id, name_chosen_at) VALUES($1,$2,now()) RETURNING id, name, owner_id, created_at",
+      [result.name, actor.sub],
+    )).rows[0];
+    await q("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'owner')", [created.id, actor.sub]);
+    res.status(201).json({ ...created, role: "owner" });
   }),
 );
 app.get(

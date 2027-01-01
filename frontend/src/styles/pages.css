@@ -244,3 +244,14 @@
   padding: 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line)); background: var(--danger-bg);
 }
 .delete-account .auth-error a { color: inherit; font-weight: 600; text-decoration: underline; }
+/* Confirm-with-password step, used when renaming a workspace. */
+.verify-box {
+  display: grid; gap: 14px; margin-top: 16px;
+  padding: 16px; border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--line));
+  background: color-mix(in srgb, var(--brand) 6%, var(--surface));
+}
+.verify-box-head { display: flex; gap: 10px; align-items: flex-start; color: var(--brand); }
+.verify-box-head svg { flex: none; margin-top: 2px; }
+.verify-box-head b { display: block; font: 600 15px var(--font-head); color: var(--ink); }
+.verify-box-head p { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.55; }

@@ -7,8 +7,24 @@ export type AuthResult = {
   token: string;
   expires_in?: number;
   user: SessionUser;
-  workspace?: { id: string; name: string };
+  workspace?: { id: string; name: string } | null;
+  // True until the person has named their workspace (see /onboarding/workspace).
+  needs_workspace_name?: boolean;
 };
+
+export const WORKSPACE_NAMING_PATH = "/onboarding/workspace";
+
+// The naming step, coming back to `next` afterwards.
+export function workspaceNamingUrl(next?: string | null) {
+  const safe = safeNextPath(next, "");
+  return safe ? `${WORKSPACE_NAMING_PATH}?next=${encodeURIComponent(safe)}` : WORKSPACE_NAMING_PATH;
+}
+
+// Lets the sidebar, switcher and pages show a new workspace name at once.
+export function announceWorkspaceName(id: string, name: string) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("workspace-renamed", { detail: { id, name } }));
+}
 
 export function getToken() {
   return typeof window === "undefined" ? null : localStorage.getItem("t");
