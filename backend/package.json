@@ -22,12 +22,12 @@
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.5",
-    "express": "^5.2.1",
-    "express-rate-limit": "^8.7.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
-    "multer": "2.4.0",
-    "nodemailer": "^10.1.1",
+    "multer": "2.5.0",
+    "nodemailer": "^10.6.11",
     "pg": "^8.23.1",
     "socket.io": "^4.8.4"
   },
@@ -42,6 +42,6 @@
     "supertest": "^7.1.4",
     "tsx": "^4.20.6",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

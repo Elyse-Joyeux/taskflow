@@ -9,6 +9,12 @@ export function getSocket() {
       autoConnect: false,
       auth: (callback) => callback({ token: getToken() }),
     });
+    // The server drops live connections when sessions are revoked, for example
+    // after a password change. Try once more with the current token: a fresh
+    // token reconnects, a revoked one is refused at the handshake.
+    socket.on("disconnect", (reason) => {
+      if (reason === "io server disconnect" && getToken()) setTimeout(() => socket?.connect(), 1000);
+    });
   }
   if (!socket.connected) socket.connect();
   return socket;

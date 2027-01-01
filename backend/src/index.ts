@@ -6,8 +6,8 @@ import fs from "fs";
 import cors from "cors";
 import type { CorsOptions } from "cors";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
-import { createHash, randomBytes, randomInt } from "crypto";
+import { rateLimit } from "express-rate-limit";
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { Pool } from "pg";
@@ -60,7 +60,7 @@ const multerStorage = multer.diskStorage({
 });
 const upload = multer({
   storage: multerStorage,
-  limits: { fileSize: MAX_FILE_BYTES, files: 1 },
+  limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 5, fieldSize: 1024, parts: 6 },
   fileFilter(_req, file, cb) {
     if (ALLOWED_MIME.has(file.mimetype)) cb(null, true);
     else cb(new Error(`File type not allowed: ${file.mimetype}`));
@@ -68,7 +68,14 @@ const upload = multer({
 });
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+const sameHash = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const app = express();
+// Render puts one proxy in front of the app. Trusting that hop makes req.ip the
+// visitor's address, so rate limits count each visitor separately. Set
+// TRUST_PROXY to override (a hop count, or "false" to turn it off).
+const trustProxy = process.env.TRUST_PROXY ?? (process.env.RENDER ? "1" : "");
+if (trustProxy && trustProxy !== "false") app.set("trust proxy", /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+const isProduction = process.env.NODE_ENV === "production" || Boolean(process.env.RENDER);
 const server = http.createServer(app);
 const configuredOrigins = new Set(
   FRONTEND_URL.split(",").map((origin) => origin.trim()),
@@ -96,7 +103,7 @@ const corsOptions: CorsOptions = {
   origin(origin, callback) {
     callback(
       null,
-      !origin || configuredOrigins.has(origin) || isLocalFrontendOrigin(origin),
+      !origin || configuredOrigins.has(origin) || (!isProduction && isLocalFrontendOrigin(origin)),
     );
   },
 };
@@ -110,6 +117,7 @@ app.use(express.json({ limit: "100kb" }));
 const SESSION_TTL = { short: 12 * 60 * 60, long: 30 * 24 * 60 * 60 } as const;
 const sign = (id: string, name: string, tokenVersion = 0, remember = false) =>
   jwt.sign({ sub: id, name, tv: tokenVersion } as JwtUser, JWT_SECRET, {
+    algorithm: "HS256",
     expiresIn: remember ? SESSION_TTL.long : SESSION_TTL.short,
   });
 
@@ -117,7 +125,7 @@ const sign = (id: string, name: string, tokenVersion = 0, remember = false) =>
 const verifySession = async (token: string): Promise<JwtUser | null> => {
   let payload: JwtUser;
   try {
-    payload = jwt.verify(token, JWT_SECRET) as JwtUser;
+    payload = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as JwtUser;
   } catch {
     return null;
   }
@@ -162,7 +170,21 @@ const h =
 
 const me = (res: Response) => res.locals.user as JwtUser;
 const routeId = (req: Request) => String(req.params.id ?? "");
-const limiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30 });
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many attempts. Wait a few minutes and try again." },
+});
+// Limits per signed-in account. Use after `auth`.
+const perUser = (windowMs: number, max: number, error: string) =>
+  rateLimit({ windowMs, max, standardHeaders: true, legacyHeaders: false, keyGenerator: (_req, res) => me(res).sub, message: { error } });
+const accountLimiter = perUser(15 * 60 * 1000, 10, "Too many requests for this account. Wait a few minutes and try again.");
+const inviteLimiter = perUser(60 * 60 * 1000, 20, "You've sent a lot of invitations in the last hour. Wait a while and try again.");
+const memberLimiter = perUser(15 * 60 * 1000, 40, "Too many member changes in a short time. Wait a few minutes and try again.");
+const uploadLimiter = perUser(15 * 60 * 1000, 60, "Too many uploads in a short time. Wait a few minutes and try again.");
+const INVITE_TOKEN = /^[a-f0-9]{48}$/;
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
@@ -217,6 +239,17 @@ async function addToWorkspace(workspaceId: string, userId: string, role = "membe
     [workspaceId, userId, role],
   );
 }
+// Project managers can add people who are already in the workspace. Bringing
+// in someone new also adds them to the workspace, which only its owners and
+// admins may do.
+async function canBringIntoProject(pid: string, actorId: string, targetUserId: string | null) {
+  const wid = (await q("SELECT workspace_id FROM projects WHERE id=$1", [pid])).rows[0]?.workspace_id as string | undefined;
+  if (!wid) return false;
+  if (targetUserId && (await workspaceRole(wid, targetUserId))) return true;
+  return canManageWorkspace(wid, actorId);
+}
+const OUTSIDE_WORKSPACE_ERROR =
+  "This person isn't in the workspace yet. Ask a workspace owner or admin to add them first.";
 const projectRole = async (pid: string, uid: string) =>
   (await q(
     `SELECT pm.role FROM project_members pm
@@ -400,18 +433,28 @@ app.post(
       return res.status(400).json({ error: "Use a valid reset link or email code" });
     const problem = passwordProblem(password);
     if (problem) return res.status(400).json({ error: problem });
-    const passwordHash = await bcrypt.hash(password, 12);
-    // Resetting also signs out every existing session and clears any lockout.
-    const consumed = await q(
-      `WITH consumed AS (DELETE FROM password_resets WHERE expires_at>now() AND ((token_hash=$1 AND $1<>'') OR (user_id=(SELECT id FROM users WHERE email=$2) AND otp_hash=$3 AND $3<>'' AND attempts<5)) RETURNING user_id),
-       updated AS (UPDATE users SET password_hash=$4, token_version=token_version+1, failed_login_count=0, locked_until=NULL WHERE id=(SELECT user_id FROM consumed) RETURNING id)
-       SELECT id FROM updated`,
-      [hasToken ? hashToken(token) : "", email, hasOtp ? hashToken(otp) : "", passwordHash],
-    );
-    if (!consumed.rowCount) {
-      if (hasOtp) await q("UPDATE password_resets SET attempts=attempts+1 WHERE user_id=(SELECT id FROM users WHERE email=$1) AND expires_at>now() AND attempts<5", [email]);
-      return res.status(400).json({ error: "That reset code or link is invalid, expired, or already used. Request a new one." });
+    let userId: string | undefined;
+    if (hasToken) {
+      userId = (await q("DELETE FROM password_resets WHERE token_hash=$1 AND expires_at>now() RETURNING user_id", [hashToken(token)])).rows[0]?.user_id;
+    } else {
+      // Count the attempt before checking the code, so parallel guesses can't get past the limit.
+      const attempt = (await q(
+        `UPDATE password_resets SET attempts=attempts+1
+         WHERE user_id=(SELECT id FROM users WHERE email=$1) AND expires_at>now() AND attempts<5
+         RETURNING id, otp_hash`,
+        [email],
+      )).rows[0];
+      if (attempt?.otp_hash && sameHash(attempt.otp_hash, hashToken(otp)))
+        userId = (await q("DELETE FROM password_resets WHERE id=$1 RETURNING user_id", [attempt.id])).rows[0]?.user_id;
     }
+    if (!userId)
+      return res.status(400).json({ error: "That reset code or link is invalid, expired, or already used. Request a new one." });
+    // Resetting also signs out every existing session and clears any lockout.
+    await q(
+      "UPDATE users SET password_hash=$2, token_version=token_version+1, failed_login_count=0, locked_until=NULL WHERE id=$1",
+      [userId, await bcrypt.hash(password, 12)],
+    );
+    io.in("user:" + userId).disconnectSockets(true);
     res.json({ message: "Password updated. You can now sign in with your new password." });
   }),
 );
@@ -502,8 +545,8 @@ app.post(
 // Everything tied to the account, as one JSON file (Privacy Policy, "Your choices").
 app.get(
   "/api/me/export",
-  limiter,
   auth,
+  accountLimiter,
   h(async (_req, res) => {
     const id = me(res).sub;
     const all = (sql: string) => q(sql, [id]).then((r) => r.rows);
@@ -550,8 +593,8 @@ app.get(
 // with the person's name removed (the foreign keys set it to NULL).
 app.delete(
   "/api/me",
-  limiter,
   auth,
+  accountLimiter,
   h(async (req, res) => {
     const id = me(res).sub;
     const u = (await q("SELECT password_hash FROM users WHERE id=$1", [id])).rows[0];
@@ -636,6 +679,7 @@ app.patch(
         [name, email, newPassword ? await bcrypt.hash(newPassword, 12) : null, existing.id, jobTitle],
       )).rows[0];
       const { token_version: tokenVersion, ...profile } = updated;
+      if (newPassword) io.in("user:" + updated.id).disconnectSockets(true);
       res.json({ ...profile, token: sign(updated.id, updated.display_name, tokenVersion) });
     } catch (e) {
       if ((e as { code?: string }).code === "23505") return res.status(400).json({ error: "That email address is already in use" });
@@ -707,6 +751,7 @@ app.get(
 app.post(
   "/api/workspaces/:id/members",
   auth,
+  memberLimiter,
   h(async (req, res) => {
     const wid = routeId(req);
     if (!(await canManageWorkspace(wid, me(res).sub))) return res.status(404).json({ error: "Workspace not found" });
@@ -742,6 +787,8 @@ app.delete(
       [wid, userId],
     );
     if (!removed.rowCount) return res.status(404).json({ error: "Member not found or cannot be removed" });
+    const projects = (await q("SELECT id FROM projects WHERE workspace_id=$1", [wid])).rows as { id: string }[];
+    if (projects.length) io.in("user:" + userId).socketsLeave(projects.map((p) => "project:" + p.id));
     res.json({ ok: true });
   }),
 );
@@ -980,6 +1027,7 @@ app.get(
     res.json((await q(
       `SELECT t.*,u.display_name AS assignee_name,p.name AS project_name
        FROM tasks t JOIN projects p ON p.id=t.project_id
+       JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=$1
        JOIN workspace_members wm ON wm.workspace_id=p.workspace_id AND wm.user_id=$1
        LEFT JOIN users u ON u.id=t.assignee_id
        WHERE t.assignee_id=$1 AND ($2::uuid IS NULL OR p.workspace_id=$2)
@@ -1072,6 +1120,7 @@ app.patch(
 app.post(
   "/api/projects/:id/invites",
   auth,
+  inviteLimiter,
   h(async (req, res) => {
     const pid = routeId(req);
     if (!(await canManageProject(pid, me(res).sub))) return res.status(404).json({ error: "Project not found" });
@@ -1081,6 +1130,7 @@ app.post(
     if (!mailer || !SMTP_FROM) return res.status(503).json({ error: "Email is not configured yet. Set the SMTP settings in the backend environment." });
     const existingUser = (await q("SELECT id FROM users WHERE email=$1", [email])).rows[0];
     if (existingUser && await isMember(pid, existingUser.id)) return res.status(409).json({ error: "This person is already a project member" });
+    if (!(await canBringIntoProject(pid, me(res).sub, existingUser?.id ?? null))) return res.status(403).json({ error: OUTSIDE_WORKSPACE_ERROR });
     const token = randomBytes(24).toString("hex");
     await q("INSERT INTO project_invites(project_id,email,token,created_by) VALUES($1,$2,$3,$4)", [pid, email, token, me(res).sub]);
     const project = (await q("SELECT name FROM projects WHERE id=$1", [pid])).rows[0];
@@ -1109,14 +1159,39 @@ app.post(
   }),
 );
 
+// What an invitation is for, so the person can decide before accepting.
+app.get(
+  "/api/invites/:token",
+  auth,
+  h(async (req, res) => {
+    const token = String(req.params.token ?? "");
+    const invite = INVITE_TOKEN.test(token)
+      ? (await q(
+          `SELECT p.name AS project_name, u.display_name AS invited_by
+           FROM project_invites i JOIN projects p ON p.id=i.project_id LEFT JOIN users u ON u.id=i.created_by
+           WHERE i.token=$1 AND i.expires_at>now()`,
+          [token],
+        )).rows[0]
+      : undefined;
+    if (!invite) return res.status(404).json({ error: "This invite has expired or is no longer available" });
+    res.json(invite);
+  }),
+);
+
 app.post(
   "/api/invites/:token/accept",
   auth,
   h(async (req, res) => {
-    const invite = (await q("SELECT * FROM project_invites WHERE token=$1 AND expires_at>now()", [String(req.params.token)])).rows[0];
+    const token = String(req.params.token ?? "");
+    const invite = INVITE_TOKEN.test(token)
+      ? (await q("SELECT * FROM project_invites WHERE token=$1 AND expires_at>now()", [token])).rows[0]
+      : undefined;
     if (!invite) return res.status(404).json({ error: "This invite has expired or is no longer available" });
     const user = (await q("SELECT email,display_name FROM users WHERE id=$1", [me(res).sub])).rows[0];
     if (invite.email && invite.email !== user.email.toLowerCase()) return res.status(403).json({ error: "Sign in with the email address this invite was sent to" });
+    // The inviter must still be allowed to bring people into the workspace.
+    if (!(await canBringIntoProject(invite.project_id, invite.created_by, me(res).sub)))
+      return res.status(403).json({ error: "This invite is no longer valid. Ask the workspace owner for a new one." });
     const project = (await q("SELECT name FROM projects WHERE id=$1", [invite.project_id])).rows[0];
     await q("DELETE FROM project_invites WHERE id=$1", [invite.id]);
     await q("INSERT INTO project_members(project_id,user_id,role) VALUES($1,$2,'member') ON CONFLICT DO NOTHING", [invite.project_id, me(res).sub]);
@@ -1131,6 +1206,7 @@ app.post(
 app.post(
   "/api/projects/:id/members",
   auth,
+  memberLimiter,
   h(async (req, res) => {
     if (!(await canManageProject(routeId(req), me(res).sub)))
       return res.status(404).json({ error: "Project not found" });
@@ -1143,6 +1219,8 @@ app.post(
 
     if (!u)
       return res.status(404).json({ error: "No user with that email exists" });
+    if (!(await canBringIntoProject(routeId(req), me(res).sub, u.id)))
+      return res.status(403).json({ error: OUTSIDE_WORKSPACE_ERROR });
 
     await q(
       "INSERT INTO project_members(project_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
@@ -1191,6 +1269,7 @@ app.delete(
     const removed = await q("DELETE FROM project_members WHERE project_id=$1 AND user_id=$2 AND role<>'owner' RETURNING user_id", [pid,userId]);
     if (!removed.rowCount) return res.status(404).json({ error: "Member not found or cannot be removed" });
     await logActivity(pid,me(res).sub,"member.removed",null,{user_id:userId});
+    io.in("user:" + userId).socketsLeave("project:" + pid);
     io.to("project:"+pid).emit("member:removed",{user_id:userId});
     res.json({ok:true});
   }),
@@ -1596,16 +1675,22 @@ app.post(
 );
 
 // Serve uploaded files (private – membership checked)
+// Looked up by attachment id (what the app uses) or by stored file name.
 app.get(
-  "/uploads/:stored",
+  "/uploads/:key",
   auth,
   h(async (req, res) => {
-    const stored = path.basename(String(req.params.stored ?? ""));
-    const att = (await q("SELECT a.*,t.project_id FROM attachments a JOIN tasks t ON t.id=a.task_id WHERE a.stored_name=$1", [stored])).rows[0];
+    const key = path.basename(String(req.params.key ?? ""));
+    const byId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key);
+    if (!byId && !/^[a-f0-9]{32}$/.test(key)) return res.status(404).json({ error: "Attachment not found" });
+    const att = (await q(
+      `SELECT a.*,t.project_id FROM attachments a JOIN tasks t ON t.id=a.task_id WHERE ${byId ? "a.id=$1::uuid" : "a.stored_name=$1"}`,
+      [key],
+    )).rows[0];
     if (!att || !(await isMember(att.project_id, me(res).sub))) return res.status(404).json({ error: "Attachment not found" });
-    const file = path.join(UPLOADS_DIR, stored);
-    if (!fs.existsSync(file)) return res.status(404).json({ error: "File not found on disk" });
-    res.setHeader("Content-Disposition", `attachment; filename="${att.filename.replace(/"/g, "")}"`);
+    const file = path.join(UPLOADS_DIR, path.basename(att.stored_name));
+    if (!fs.existsSync(file)) return res.status(404).json({ error: "This file is no longer stored on the server" });
+    res.attachment(att.filename); // encodes non-ASCII names safely
     res.setHeader("Content-Type", att.mime_type);
     res.sendFile(file);
   }),
@@ -1617,22 +1702,39 @@ app.get("/api/tasks/:id/attachments", auth, h(async (req, res) => {
   res.json((await q("SELECT id,filename,mime_type,size_bytes,created_at,uploaded_by FROM attachments WHERE task_id=$1 ORDER BY created_at", [t.id])).rows);
 }));
 
-app.post("/api/tasks/:id/attachments", auth, (req, res, next) => {
+// Access is checked before multer writes anything to disk.
+const removeUpload = (file?: Express.Multer.File) => {
+  if (file) fs.promises.unlink(file.path).catch(() => undefined);
+};
+app.post("/api/tasks/:id/attachments", auth, uploadLimiter, (req, res, next) => {
+  (async () => {
+    const t = await taskFor(req, res); if (!t) return;
+    if ((await projectRole(t.project_id, me(res).sub)) === "viewer") return res.status(403).json({ error: "Viewers cannot upload attachments" });
+    res.locals.task = t;
+    next();
+  })().catch(next);
+}, (req, res, next) => {
   upload.single("file")(req, res, (err) => {
     if (err instanceof multer.MulterError || err instanceof Error) {
+      removeUpload(req.file);
       res.status(400).json({ error: err.message }); return;
     }
     next();
   });
 }, h(async (req, res) => {
-  const t = await taskFor(req, res); if (!t) return;
-  if ((await projectRole(t.project_id, me(res).sub)) === "viewer") return res.status(403).json({ error: "Viewers cannot upload attachments" });
+  const t = res.locals.task as { id: string; project_id: string; title: string };
   const file = req.file;
   if (!file) return res.status(400).json({ error: "No file uploaded" });
-  const att = (await q(
-    "INSERT INTO attachments(task_id,project_id,uploaded_by,filename,stored_name,mime_type,size_bytes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",
-    [t.id, t.project_id, me(res).sub, file.originalname.slice(0,200), file.filename, file.mimetype, file.size],
-  )).rows[0];
+  let att;
+  try {
+    att = (await q(
+      "INSERT INTO attachments(task_id,project_id,uploaded_by,filename,stored_name,mime_type,size_bytes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,task_id,project_id,uploaded_by,filename,mime_type,size_bytes,created_at",
+      [t.id, t.project_id, me(res).sub, file.originalname.slice(0,200), file.filename, file.mimetype, file.size],
+    )).rows[0];
+  } catch (error) {
+    removeUpload(file);
+    throw error;
+  }
   await logActivity(t.project_id, me(res).sub, "task.attachment_added", t.id, { title: t.title, filename: file.originalname });
   res.status(201).json(att);
 }));
@@ -1813,6 +1915,11 @@ app.post("/api/workspaces/:id/automations", auth, h(async (req, res) => {
     const proj = (await q("SELECT workspace_id FROM projects WHERE id=$1", [project_id])).rows[0];
     if (!proj || proj.workspace_id !== wid) return res.status(400).json({ error: "Project not in this workspace" });
   }
+  if (typeof action_config !== "object" || action_config === null || Array.isArray(action_config))
+    return res.status(400).json({ error: "Invalid action settings" });
+  const actionUser = String((action_config as Record<string, unknown>).user_id ?? "");
+  if (["assign_user", "notify"].includes(String(action_type)) && actionUser && !(await workspaceRole(wid, actionUser)))
+    return res.status(400).json({ error: "Choose someone who is in this workspace" });
   const rule = (await q(
     "INSERT INTO automation_rules(workspace_id,project_id,name,trigger_type,trigger_config,condition_config,action_type,action_config,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8::jsonb,$9) RETURNING *",
     [wid, project_id, String(name).trim().slice(0,120), trigger_type, JSON.stringify(trigger_config), JSON.stringify(condition_config), action_type, JSON.stringify(action_config), me(res).sub],
@@ -1859,9 +1966,18 @@ app.post("/api/projects/:id/recurring", auth, h(async (req, res) => {
   const titleStr = String(title ?? "").trim().slice(0, 200);
   if (!titleStr) return res.status(400).json({ error: "Title required" });
   if (!["daily","weekly","monthly"].includes(String(frequency))) return res.status(400).json({ error: "frequency must be daily, weekly, or monthly" });
+  if (!["low", "medium", "high", "urgent"].includes(String(priority))) return res.status(400).json({ error: "Choose a valid priority" });
+  if (assignee_id && !(await isMember(pid, String(assignee_id)))) return res.status(400).json({ error: "Assignee must be a project member" });
+  const intervalCount = Number(interval_count) || 1;
+  if (!Number.isInteger(intervalCount) || intervalCount < 1 || intervalCount > 365) return res.status(400).json({ error: "Repeat every 1 to 365 periods" });
+  if (day_of_week != null && !(Number.isInteger(day_of_week) && day_of_week >= 0 && day_of_week <= 6)) return res.status(400).json({ error: "Choose a valid day of the week" });
+  if (day_of_month != null && !(Number.isInteger(day_of_month) && day_of_month >= 1 && day_of_month <= 31)) return res.status(400).json({ error: "Choose a valid day of the month" });
+  const hours = estimated_hours == null || estimated_hours === "" ? null : Number(estimated_hours);
+  if (hours !== null && !(Number.isFinite(hours) && hours >= 0 && hours <= 10000)) return res.status(400).json({ error: "Enter a valid estimate" });
+  const tagList = Array.isArray(tags) ? tags.map((tag: unknown) => String(tag).trim().slice(0, 40)).filter(Boolean).slice(0, 20) : [];
   const rt = (await q(
     "INSERT INTO recurring_tasks(project_id,title,description,priority,assignee_id,estimated_hours,tags,frequency,interval_count,day_of_week,day_of_month,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *",
-    [pid, titleStr, String(description ?? "").trim().slice(0,5000), priority, assignee_id || null, estimated_hours || null, Array.isArray(tags) ? tags : [], frequency, Number(interval_count)||1, day_of_week ?? null, day_of_month ?? null, me(res).sub],
+    [pid, titleStr, String(description ?? "").trim().slice(0,5000), priority, assignee_id || null, hours, tagList, frequency, intervalCount, day_of_week ?? null, day_of_month ?? null, me(res).sub],
   )).rows[0];
   res.status(201).json(rt);
 }));
@@ -1885,7 +2001,7 @@ app.delete("/api/recurring/:id", auth, h(async (req, res) => {
 }));
 
 // Workspace invitations
-app.post("/api/workspaces/:id/invites", auth, h(async (req, res) => {
+app.post("/api/workspaces/:id/invites", auth, inviteLimiter, h(async (req, res) => {
   const wid = routeId(req);
   if (!(await canManageWorkspace(wid, me(res).sub))) return res.status(403).json({ error: "Only workspace owners and admins can invite members" });
   const email = String(req.body?.email ?? "").trim().toLowerCase();
@@ -1921,9 +2037,30 @@ app.post("/api/workspaces/:id/invites", auth, h(async (req, res) => {
   res.status(201).json({ invite_url: `/signup?wsinvite=${token}`, workspace_name: ws.name, email: email || null, role });
 }));
 
-app.post("/api/workspace-invites/:token/accept", auth, h(async (req, res) => {
-  const inv = (await q("SELECT * FROM workspace_invites WHERE token=$1 AND expires_at>now()", [String(req.params.token)])).rows[0];
+// What an invitation is for, so the person can decide before accepting.
+app.get("/api/workspace-invites/:token", auth, h(async (req, res) => {
+  const token = String(req.params.token ?? "");
+  const inv = INVITE_TOKEN.test(token)
+    ? (await q(
+        `SELECT w.name AS workspace_name, i.role, u.display_name AS invited_by
+         FROM workspace_invites i JOIN workspaces w ON w.id=i.workspace_id LEFT JOIN users u ON u.id=i.created_by
+         WHERE i.token=$1 AND i.expires_at>now()`,
+        [token],
+      )).rows[0]
+    : undefined;
   if (!inv) return res.status(404).json({ error: "This invite has expired or is no longer available" });
+  res.json(inv);
+}));
+
+app.post("/api/workspace-invites/:token/accept", auth, h(async (req, res) => {
+  const token = String(req.params.token ?? "");
+  const inv = INVITE_TOKEN.test(token)
+    ? (await q("SELECT * FROM workspace_invites WHERE token=$1 AND expires_at>now()", [token])).rows[0]
+    : undefined;
+  if (!inv) return res.status(404).json({ error: "This invite has expired or is no longer available" });
+  // The inviter must still manage the workspace.
+  if (!(await canManageWorkspace(inv.workspace_id, inv.created_by)))
+    return res.status(403).json({ error: "This invite is no longer valid. Ask the workspace owner for a new one." });
   const user = (await q("SELECT email FROM users WHERE id=$1", [me(res).sub])).rows[0];
   if (inv.email && inv.email !== user.email.toLowerCase()) return res.status(403).json({ error: "Sign in with the email this invite was sent to" });
   await q("DELETE FROM workspace_invites WHERE id=$1", [inv.id]);
@@ -2042,7 +2179,8 @@ app.get("/api/workspaces/:id/export/tasks.csv", auth, h(async (req, res) => {
 
   const headers = ["project","title","status","priority","assignee","due_date","start_date","estimated_hours","tags","created_at","updated_at"];
   const escape = (v: unknown) => {
-    const s = v == null ? "" : String(v);
+    let s = v == null ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g,'""')}"` : s;
   };
   const csv = [headers.join(","), ...rows.map((r) => headers.map((h) => escape(r[h])).join(","))].join("\n");
@@ -2148,6 +2286,7 @@ app.get("/api/my-tasks/overdue", auth, h(async (req, res) => {
   res.json((await q(
     `SELECT t.*,u.display_name AS assignee_name,p.name AS project_name
      FROM tasks t JOIN projects p ON p.id=t.project_id
+     JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=$1
      JOIN workspace_members wm ON wm.workspace_id=p.workspace_id AND wm.user_id=$1
      LEFT JOIN users u ON u.id=t.assignee_id
      WHERE t.assignee_id=$1 AND t.due_date < CURRENT_DATE AND t.status NOT IN ('done')
@@ -2163,6 +2302,7 @@ app.get("/api/my-tasks/upcoming", auth, h(async (req, res) => {
   res.json((await q(
     `SELECT t.*,u.display_name AS assignee_name,p.name AS project_name
      FROM tasks t JOIN projects p ON p.id=t.project_id
+     JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=$1
      JOIN workspace_members wm ON wm.workspace_id=p.workspace_id AND wm.user_id=$1
      LEFT JOIN users u ON u.id=t.assignee_id
      WHERE t.assignee_id=$1 AND t.due_date BETWEEN CURRENT_DATE AND CURRENT_DATE+7
@@ -2221,7 +2361,8 @@ async function runAutomations(
       if (rule.action_type === "notify") {
         const notifyUid = String(rule.action_config.user_id ?? "");
         const msg = String(rule.action_config.message ?? `Automation triggered on task`);
-        if (notifyUid) await notify(notifyUid, "system", msg, projectId, taskId);
+        if (notifyUid && (await isMember(projectId, notifyUid))) await notify(notifyUid, "system", msg, projectId, taskId);
+        else message = "skipped – that person is not in this project";
       } else if (rule.action_type === "change_status") {
         const newStatus = String(rule.action_config.status ?? "");
         if (newStatus && canTransition(String(context.new_status ?? ""), newStatus)) {
@@ -2232,9 +2373,11 @@ async function runAutomations(
         }
       } else if (rule.action_type === "assign_user") {
         const assignUid = String(rule.action_config.user_id ?? "");
-        if (assignUid) {
+        if (assignUid && (await isMember(projectId, assignUid))) {
           await q("UPDATE tasks SET assignee_id=$1,updated_at=now() WHERE id=$2", [assignUid, taskId]);
           message = `assigned to ${assignUid}`;
+        } else {
+          message = "skipped – that person is not in this project";
         }
       } else if (rule.action_type === "create_task") {
         const followupTitle = String(rule.action_config.title ?? "Follow-up task");

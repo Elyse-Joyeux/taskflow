@@ -14,6 +14,24 @@ import PasswordField, { passwordIsValid } from "@/components/auth/PasswordField"
 
 const DEMO = { email: "demo@braidwork.local", password: "BraidworkDemo2026!" };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const INVITE_TOKEN = /^[a-f0-9]{48}$/;
+const INVITE_KEYS = { workspace: "braidwork_wsinvite", project: "braidwork_invite" } as const;
+
+type InviteOffer = { kind: "workspace" | "project"; name: string; invitedBy: string; role?: string };
+
+// Invite tokens are 48 hex characters. Anything else is dropped before it can
+// end up in a request path.
+function storedInvite(key: string) {
+  const token = sessionStorage.getItem(key);
+  if (token && INVITE_TOKEN.test(token)) return token;
+  sessionStorage.removeItem(key);
+  return null;
+}
+
+function forgetInvites() {
+  sessionStorage.removeItem(INVITE_KEYS.workspace);
+  sessionStorage.removeItem(INVITE_KEYS.project);
+}
 
 export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
@@ -29,23 +47,24 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [invited, setInvited] = useState(false);
   const [birthDate, setBirthDate] = useState(EMPTY_BIRTH_DATE);
   const [blocked, setBlocked] = useState(false);
+  const [offer, setOffer] = useState<InviteOffer | "loading" | null>(null);
 
   const finishSignIn = useCallback(async () => {
     const params = new URLSearchParams(window.location.search);
-    const workspaceInvite = sessionStorage.getItem("braidwork_wsinvite");
-    const projectInvite = sessionStorage.getItem("braidwork_invite");
+    const workspaceInvite = storedInvite(INVITE_KEYS.workspace);
+    const projectInvite = storedInvite(INVITE_KEYS.project);
     try {
       if (workspaceInvite) {
-        sessionStorage.removeItem("braidwork_wsinvite");
-        const joined = await api<{ workspace_id: string; workspace_name: string }>(`/api/workspace-invites/${workspaceInvite}/accept`, { method: "POST" });
+        sessionStorage.removeItem(INVITE_KEYS.workspace);
+        const joined = await api<{ workspace_id: string; workspace_name: string }>(`/api/workspace-invites/${encodeURIComponent(workspaceInvite)}/accept`, { method: "POST" });
         setWorkspaceId(joined.workspace_id);
         toast.success(`You joined ${joined.workspace_name}`);
         router.push("/dashboard");
         return;
       }
       if (projectInvite) {
-        sessionStorage.removeItem("braidwork_invite");
-        const accepted = await api<{ project_id: string }>(`/api/invites/${projectInvite}/accept`, { method: "POST" });
+        sessionStorage.removeItem(INVITE_KEYS.project);
+        const accepted = await api<{ project_id: string }>(`/api/invites/${encodeURIComponent(projectInvite)}/accept`, { method: "POST" });
         router.push(`/projects/${accepted.project_id}`);
         return;
       }
@@ -70,17 +89,39 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
     // Keep invites across the sign-in/sign-up switch.
     const invite = params.get("invite");
     const wsInvite = params.get("wsinvite");
-    if (invite) sessionStorage.setItem("braidwork_invite", invite);
-    if (wsInvite) sessionStorage.setItem("braidwork_wsinvite", wsInvite);
-    if (sessionStorage.getItem("braidwork_invite") || sessionStorage.getItem("braidwork_wsinvite")) {
-      if (getToken()) {
-        setBusy(true);
-        void finishSignIn();
-        return;
-      }
+    if (invite && INVITE_TOKEN.test(invite)) sessionStorage.setItem(INVITE_KEYS.project, invite);
+    if (wsInvite && INVITE_TOKEN.test(wsInvite)) sessionStorage.setItem(INVITE_KEYS.workspace, wsInvite);
+    const workspaceInvite = storedInvite(INVITE_KEYS.workspace);
+    const projectInvite = storedInvite(INVITE_KEYS.project);
+    if (!workspaceInvite && !projectInvite) return;
+    if (!getToken()) {
       setInvited(true);
+      return;
     }
-  }, [showDemo, finishSignIn]);
+    // Already signed in: show what the invite is for and let the person decide.
+    setOffer("loading");
+    const kind = workspaceInvite ? "workspace" : "project";
+    const path = workspaceInvite
+      ? `/api/workspace-invites/${encodeURIComponent(workspaceInvite)}`
+      : `/api/invites/${encodeURIComponent(projectInvite ?? "")}`;
+    api<{ workspace_name?: string; project_name?: string; invited_by?: string | null; role?: string }>(path)
+      .then((info) => setOffer({ kind, name: info.workspace_name ?? info.project_name ?? "", invitedBy: info.invited_by ?? "", role: info.role }))
+      .catch((inviteError) => {
+        forgetInvites();
+        toast.error(`This invite can’t be used: ${(inviteError as Error).message}`);
+        router.push("/dashboard");
+      });
+  }, [showDemo, router]);
+
+  async function acceptOffer() {
+    setBusy(true);
+    await finishSignIn();
+  }
+
+  function declineOffer() {
+    forgetInvites();
+    router.push("/dashboard");
+  }
 
   const emailInvalid = touchedEmail && form.email.length > 0 && !EMAIL_RE.test(form.email);
   const birthIso = toIsoDate(birthDate);
@@ -118,6 +159,30 @@ export default function AuthForm({ mode }: { mode: "login" | "signup" }) {
       setError((err as Error).message);
       setBusy(false);
     }
+  }
+
+  if (offer) {
+    if (offer === "loading") {
+      return <AuthLayout title="Opening your invitation…" subtitle="One moment.">{null}</AuthLayout>;
+    }
+    const target =
+      offer.kind === "workspace"
+        ? `the ${offer.name} workspace${offer.role === "admin" ? " as an admin" : ""}`
+        : `the ${offer.name} project`;
+    return (
+      <AuthLayout title={`Join ${offer.name}?`} subtitle={`${offer.invitedBy || "A teammate"} invited you to ${target}.`}>
+        <div className="auth-invite">
+          <p>You’re already signed in, so accepting adds this account straight away.</p>
+          <button type="button" className="button button-primary button-lg button-block" onClick={acceptOffer} disabled={busy}>
+            {busy ? "Joining…" : "Accept invitation"}
+            {!busy && <ArrowRight size={17} aria-hidden="true" />}
+          </button>
+          <button type="button" className="button button-secondary button-lg button-block" onClick={declineOffer} disabled={busy}>
+            Not now
+          </button>
+        </div>
+      </AuthLayout>
+    );
   }
 
   if (blocked) {

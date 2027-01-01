@@ -58,10 +58,20 @@ export function clearSession() {
   document.cookie = "bw_session=; path=/; max-age=0; SameSite=Lax";
 }
 
-// Only allow same-site relative paths, so ?next= can't send someone to another site.
+// Only allow paths on this site, so ?next= can't send someone elsewhere.
+// Browsers drop tabs and newlines and read "\" as "/", so "/\t/evil.com"
+// would become "//evil.com". Resolving the path and comparing origins catches
+// those tricks.
 export function safeNextPath(value: string | null | undefined, fallback = "/dashboard") {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return fallback;
-  return value;
+  if (!value || !value.startsWith("/") || /[\u0000-\u001f\u007f\\]/.test(value)) return fallback;
+  const base = "https://braidwork.invalid";
+  try {
+    const url = new URL(value, base);
+    if (url.origin !== base) return fallback;
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return fallback;
+  }
 }
 
 function handleExpiredSession() {
